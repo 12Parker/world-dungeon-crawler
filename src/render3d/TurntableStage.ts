@@ -103,7 +103,7 @@ export class TurntableStage {
     this.carl.jacket.visible = opts.jacket;
     this.carl.gauntlets.forEach((g) => (g.visible = opts.gauntlets));
     this.carl.kneepads.forEach((g) => (g.visible = opts.kneepads));
-    this.carl.conductorHat.visible = opts.conductorHat;
+    this.carl.conductorHat.visible = !this.carl.hasGLB && opts.conductorHat;
   }
 
   public dispose(): void {

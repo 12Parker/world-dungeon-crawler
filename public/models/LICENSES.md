@@ -1,11 +1,14 @@
 # 3D Asset Provenance & Licenses
 
+## Custom Tripo3D Hero Models (User-Provided, Optimized & Rigged)
+Supplied by the project owner via Google Drive and processed (decimated, 1024px PBR texture downscaled, stripped of unused glTF extensions, rigged, and animated) via `assets_src/blender/optimize_drive_models.py`:
+- `carl.glb` — Barefoot brawler Carl (leather jacket, red heart boxers, conductor hat, steel Sapper Gauntlets, spiked kneepads; `Idle`, `Walk`, `Attack`, `Hit`).
+- `donut.glb` — Fluffy ginger-tortoiseshell Persian cat Princess Donut (emerald eyes, whiskers, curled tail, jeweled gold tiara; `Idle`, `Walk`, `Attack`).
+- `mordecai.glb` — Rat-kin guild manager Mordecai (tweed waistcoat, gold spectacles, pocket watch chain, Guild Ledger; `Idle`).
+
 ## Stylized Cartoon Floor 1 Library (Bespoke Blender 4.0)
 Original rigged `.glb` models created procedurally in this repository via `assets_src/gen_textures.py` and `assets_src/blender/build_*.py` (arms-down natural rest poses, clean stylized cartoon textures, smooth Voxel-Remeshed silhouettes, hard-surface normal/roughness maps only on metal/leather/wood):
-- `carl.glb` — Heroic cartoon barefoot Carl (open caramel-brown stitched leather jacket, cherry-red heart-patterned boxer shorts, chunky gleaming steel Sapper Gauntlets, swept-back hair quiff, big expressive eyes).
-- `donut.glb` — Velvety plush ginger-orange cartoon Persian show cat Princess Donut (sparkling emerald eyes with dual catchlights, cream chest bib, 5-point jeweled gold tiara, curled plume tail).
 - `mongo.glb` — Sleek cartoon turquoise Velociraptor Mongo (dorsal tiger stripes, bright amber eyes, cyan feather crest & tail fan, sickle claws, snug red spiked collar).
-- `mordecai.glb` — Charming upright cartoon rat-kin mentor Mordecai (royal burgundy waistcoat with gold trim, gold wire spectacles, pink-lined round ears, quill & Guild Ledger).
 - `goblin.glb` — Vibrant emerald-lime cartoon Goblin Scrapper (pointed ears, grumpy yellow eyes, oak buckler shield, silver-iron scimitar).
 - `gobdozer_boss.glb` — Steampunk brushed riveted brass boiler with 3D bolts, pressure gauge dial, valve wheel, glowing slatted firebox grille, tank treads, and spiked steel plow.
 - `prop_barrel.glb` — Crimson wooden stave barrel with 3D riveted iron hoops and white skull-and-crossbones stencil.

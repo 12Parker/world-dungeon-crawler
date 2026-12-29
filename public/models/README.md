@@ -1,15 +1,17 @@
 # World Dungeon: Earth — 3D Asset Library (`.glb`)
 
-This folder holds **26** browser-ready `.glb` assets: **7 bespoke Blender 4.0 original models** for the Floor 1 core cast (with custom hand-painted PBR textures & baked skeletal animations) plus **19 verified CC0-1.0 KayKit & Quaternius models** for Floors 2–4 and dungeon dressing.
+This folder holds **26** browser-ready `.glb` assets: **3 custom user-provided Tripo3D hero models** (decimated, 1024px PBR textured, rigged & animated via `assets_src/blender/optimize_drive_models.py`), **4 bespoke Blender 4.0 cartoon models** for the rest of Floor 1, plus **19 verified CC0-1.0 KayKit & Quaternius models** for Floors 2–4 and dungeon dressing.
 
 See [`LICENSES.md`](./LICENSES.md) for provenance.
 
-## Batch 1 — Bespoke Blender 4.0 Floor 1 Library (Reproducible via `assets_src/`)
-Built with `assets_src/gen_textures.py` + `assets_src/blender/build_*.py`:
-- `carl.glb` — Barefoot muscular brawler Carl in open distressed brown leather jacket, red heart-patterned boxer shorts, and heavy riveted steel Sapper Gauntlets (`Idle`, `Walk`, `Attack`, `Hit`).
-- `donut.glb` — Fluffy ginger-orange Persian show cat Princess Donut with cream chest ruff, glossy emerald eyes, 5-point jeweled gold tiara, and curled plume tail (`Idle`, `Walk`, `Attack`).
+## Batch 1 — Floor 1 Hero & Core Cast
+### Custom Tripo3D Hero Trio (Optimized & Rigged via `assets_src/blender/optimize_drive_models.py`)
+- `carl.glb` — Barefoot brawler Carl in leather jacket, red heart boxers, conductor hat, riveted steel Sapper Gauntlets, and spiked kneepads (`31.3 MB → 2.45 MB`, `~28k` tris, 15 bones, `Idle`, `Walk`, `Attack`, `Hit`).
+- `donut.glb` — Fluffy ginger-tortoiseshell Persian show cat Princess Donut with emerald eyes, whiskers, curled tail, and jeweled gold tiara (`38.3 MB → 2.42 MB`, `~26k` tris, 5 bones, `Idle`, `Walk`, `Attack`).
+- `mordecai.glb` — Rat-kin guild manager Mordecai in tweed waistcoat with spectacles, pocket watch chain, and Guild Ledger (`31.8 MB → 2.30 MB`, `~26k` tris, 4 bones, `Idle`).
+
+### Bespoke Blender 4.0 Stylized Cartoon Models (`assets_src/gen_textures.py` + `assets_src/blender/build_*.py`)
 - `mongo.glb` — Feathered teal-turquoise Velociraptor with S-curved neck, swept feather crest, sickle claws, and snug crimson spiked collar (`Idle`, `Walk`, `Attack`, `Hit`).
-- `mordecai.glb` — Upright bipedal rat-kin guild manager in burgundy waistcoat with gold-rimmed spectacles, quill, and Guild Ledger (`Idle`).
 - `goblin.glb` — Hunched green Goblin Scrapper with long pointed ears, oak buckler shield, and curved notched iron scimitar (`Idle`, `Walk`, `Attack`, `Hit`).
 - `gobdozer_boss.glb` — Steampunk brass-and-iron Goblin Killdozer with crawler tank treads, riveted boiler, glowing molten orange slatted firebox grille, twin smokestacks, and spiked steel plow blade (`Idle`, `Walk`, `Attack`).
 - `prop_barrel.glb` — Crimson wooden TNT barrel with dark iron hoops and crisp white skull-and-crossbones stencil.

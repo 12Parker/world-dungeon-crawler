@@ -283,7 +283,7 @@ export class SceneManager {
     this.carl.jacket.visible = rs.equippedSlots.has('jacket') || rs.stats.level >= 1;
     this.carl.gauntlets.forEach((m) => (m.visible = rs.equippedSlots.has('hands') || rs.stats.level >= 1));
     this.carl.kneepads.forEach((m) => (m.visible = rs.equippedSlots.has('knees')));
-    this.carl.conductorHat.visible = rs.stats.conductorHatEquipped;
+    this.carl.conductorHat.visible = !this.carl.hasGLB && rs.stats.conductorHatEquipped;
     this.carl.bareFeet.forEach((g) => (g.visible = !rs.stats.bootsEquipped));
     this.carl.boots.forEach((g) => (g.visible = rs.stats.bootsEquipped));
     const ringMat = this.carl.auraRing.material as THREE.MeshBasicMaterial;

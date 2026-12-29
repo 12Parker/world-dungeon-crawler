@@ -9,6 +9,7 @@ See [`LICENSES.md`](./LICENSES.md) for provenance.
 - `carl.glb` — Barefoot brawler Carl in leather jacket, red heart boxers, conductor hat, riveted steel Sapper Gauntlets, and spiked kneepads (`31.3 MB → 2.45 MB`, `~28k` tris, 15 bones, `Idle`, `Walk`, `Attack`, `Hit`).
 - `donut.glb` — Fluffy ginger-tortoiseshell Persian show cat Princess Donut with emerald eyes, whiskers, curled tail, and jeweled gold tiara (`38.3 MB → 2.42 MB`, `~26k` tris, 5 bones, `Idle`, `Walk`, `Attack`).
 - `mordecai.glb` — Rat-kin guild manager Mordecai in tweed waistcoat with spectacles, pocket watch chain, and Guild Ledger (`31.8 MB → 2.30 MB`, `~26k` tris, 4 bones, `Idle`).
+- Batch 2 (user-supplied Tripo3D, decimated to ~12–34k tris, 1024px textures, rigid Root/Body/Head rigs with Idle/Walk/Attack/Hit): `elle.glb` (ice mage), `katia.glb` (shield knight), `magister_boss.glb` (skeleton mage), `mongo.glb` (raptor), `gobdozer_boss.glb` (steam tank + plow), `prop_arch.glb`, `prop_pillar.glb`, `prop_table.glb` (chest/table set). Source: `assets_src/blender/optimize_drive_models2.py`. Unused: duplicate mouse model and horned robot demo.
 
 ### Bespoke Blender 4.0 Stylized Cartoon Models (`assets_src/gen_textures.py` + `assets_src/blender/build_*.py`)
 - `mongo.glb` — Feathered teal-turquoise Velociraptor with S-curved neck, swept feather crest, sickle claws, and snug crimson spiked collar (`Idle`, `Walk`, `Attack`, `Hit`).

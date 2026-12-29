@@ -407,7 +407,6 @@ export function createElleRig3D(): { root: THREE.Group; shards: THREE.Group } {
 
   sharedAssetLoader.loadGLB('elle').then((res) => {
     if (!res) return;
-    tintModel(res.scene, 0x67e8f9, 0.35);
     const norm = normalizeModel(res.scene, 1.72);
     root.remove(placeholder);
     root.add(norm);
@@ -483,8 +482,8 @@ const ENEMY_GLB_MAP: Record<string, EnemyGLBSpec> = {
   bonker: { key: 'bonker', height: 1.98, tint: 0x9c7853, tintStrength: 0.22 },
   ruin_stalker: { key: 'ruin_stalker', height: 1.85, tint: 0x5889c4, tintStrength: 0.45 },
   shock_chomper: { key: 'shock_chomper', height: 0.96, tint: 0x38b6d6, tintStrength: 0.5 },
-  gobdozer_boss: { key: 'gobdozer_boss', height: 2.35 },
-  magister_boss: { key: 'magister_boss', height: 2.48, tint: 0x8b5cf6, tintStrength: 0.3 },
+  gobdozer_boss: { key: 'gobdozer_boss', height: 2.0 },
+  magister_boss: { key: 'magister_boss', height: 2.48 },
   hoarder_miniboss: { key: 'bonker', height: 2.25, tint: 0xa38252, tintStrength: 0.4 },
   juicer_miniboss: { key: 'bonker', height: 2.32, tint: 0xe07a38, tintStrength: 0.42 },
   circus_miniboss: { key: 'survivor', height: 2.22, tint: 0xc97b38, tintStrength: 0.45 },

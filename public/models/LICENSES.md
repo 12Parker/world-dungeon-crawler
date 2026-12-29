@@ -5,6 +5,7 @@ Supplied by the project owner via Google Drive and processed (decimated, 1024px 
 - `carl.glb` — Barefoot brawler Carl (leather jacket, red heart boxers, conductor hat, steel Sapper Gauntlets, spiked kneepads; `Idle`, `Walk`, `Attack`, `Hit`).
 - `donut.glb` — Fluffy ginger-tortoiseshell Persian cat Princess Donut (emerald eyes, whiskers, curled tail, jeweled gold tiara; `Idle`, `Walk`, `Attack`).
 - `mordecai.glb` — Rat-kin guild manager Mordecai (tweed waistcoat, gold spectacles, pocket watch chain, Guild Ledger; `Idle`).
+- Batch 2 user-supplied Tripo3D models: `elle`, `katia`, `magister_boss`, `mongo`, `gobdozer_boss`, `prop_arch`, `prop_pillar`, `prop_table` (user-owned).
 
 ## Stylized Cartoon Floor 1 Library (Bespoke Blender 4.0)
 Original rigged `.glb` models created procedurally in this repository via `assets_src/gen_textures.py` and `assets_src/blender/build_*.py` (arms-down natural rest poses, clean stylized cartoon textures, smooth Voxel-Remeshed silhouettes, hard-surface normal/roughness maps only on metal/leather/wood):

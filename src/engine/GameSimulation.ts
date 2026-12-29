@@ -3,6 +3,7 @@ import { soundEngine } from '../audio/SoundEngine';
 import { drawCarl, drawElle, drawEnemy, drawKatia, drawMongo } from '../graphics/CharacterRig';
 import { LightingEngine, type PointLight } from '../graphics/LightingEngine';
 import { TileRenderer } from '../graphics/TileRenderer';
+import { FLOOR_CIRCUS_QUEST_STEPS, IRON_TANGLE_DEDUCTION_OPTIONS, SURVIVOR_ROSTER } from '../story/QuestsAndNPCs';
 import { FLOOR_INTRO_DIALOGUES, FLOOR_OBJECTIVES } from '../story/StorylineData';
 import {
   ALCHEMY_RECIPES,
@@ -21,6 +22,7 @@ import type {
   CrawlerStats,
   DialogueMessage,
   DoorDirection,
+  FloorHighlightReel,
   FloorNumber,
   GearItem,
   InventoryEntry,
@@ -34,10 +36,12 @@ import type {
   SponsorChallenge,
   StasisBombSnapshot,
   StasisHazardKind,
+  SurvivorId,
   TunnelChatLine,
 } from '../types/game';
 import {
   type BarrelDef,
+  type ClueSpawnDef,
   type FloorGraphBlueprint,
   generateFloorGraph,
   type JunkPickupDef,
@@ -87,6 +91,10 @@ interface RuntimeRoomState {
   enemies: LiveEnemy[];
   junk: JunkPickupDef[];
   barrels: BarrelDef[];
+  survivorRescued: boolean;
+  clueCollected: boolean;
+  generatorHp: number;
+  generatorMaxHp: number;
 }
 
 interface LiveBomb {
@@ -170,6 +178,15 @@ export interface UIStateSnapshot {
   inventory: InventoryEntry[];
   activeChallenge: SponsorChallenge | null;
   corporatePatchNotice: string | null;
+  rescuedSurvivors: SurvivorId[];
+  assistCooldown: number;
+  collapseRushActive: boolean;
+  cluesCollected: ClueSpawnDef[];
+  circusCluesFound: number;
+  deductionSolved: boolean;
+  generatorsDestroyed: number;
+  generatorsTotal: number;
+  floorHighlight: FloorHighlightReel | null;
 }
 
 export class GameSimulation {
@@ -177,6 +194,15 @@ export class GameSimulation {
   public skills = new SkillTreeSystem();
   public inventory = new InventorySystem();
   public corporatePatchNotice: string | null = null;
+  public rescuedSurvivors = new Set<SurvivorId>();
+  public assistCooldown = 0;
+  public collapseRushActive = false;
+  public collapseRushWon = false;
+  public cluesCollected: ClueSpawnDef[] = [];
+  public circusCluesFound = 0;
+  public deductionSolved = false;
+  public floorHighlight: FloorHighlightReel | null = null;
+  private ceilingDebrisTimer = 0;
   public floor: FloorNumber = 1;
   public graph: FloorGraphBlueprint = generateFloorGraph(1, false);
   public rooms = new Map<string, RuntimeRoomState>();
@@ -287,6 +313,14 @@ export class GameSimulation {
       this.skills.reset();
       this.inventory.reset();
       this.corporatePatchNotice = null;
+      this.rescuedSurvivors.clear();
+      this.assistCooldown = 0;
+      this.collapseRushActive = false;
+      this.collapseRushWon = false;
+      this.cluesCollected = [];
+      this.circusCluesFound = 0;
+      this.deductionSolved = false;
+      this.floorHighlight = null;
       this.stats = {
         level: 1,
         xp: 0,
@@ -373,6 +407,10 @@ export class GameSimulation {
         })),
         junk: [...bp.junk],
         barrels: [...bp.barrels],
+        survivorRescued: bp.survivor ? this.rescuedSurvivors.has(bp.survivor.id) : true,
+        clueCollected: bp.clue ? this.cluesCollected.some((c) => c.id === bp.clue!.id) : true,
+        generatorHp: bp.generator?.hp ?? 0,
+        generatorMaxHp: bp.generator?.hp ?? 0,
       });
     }
 
@@ -380,6 +418,8 @@ export class GameSimulation {
 
     this.portalUnlockedOnF4 = false;
     this.doomsdaySpawnedOnF3 = false;
+    this.collapseRushActive = false;
+    this.collapseRushWon = false;
 
     // Katia joins on Floor 3+; Elle joins on Floor 4!
     this.katia.active = floor >= 3;
@@ -472,9 +512,10 @@ export class GameSimulation {
     this.onStateSync();
   }
 
-  public resolveOdetteChoice(choice: OdetteChoice, nextFloor: 2 | 3 | 4): void {
-    this.viewers += choice.viewerBonus;
+  public resolveOdetteChoice(choice: OdetteChoice, nextFloor: 2 | 3 | 4, zevBonus?: { gold: number; viewers: number }): void {
+    this.viewers += choice.viewerBonus + (zevBonus?.viewers ?? 0);
     this.favorites += choice.favoriteBonus;
+    if (zevBonus?.gold) this.stats.gold += zevBonus.gold;
     if (choice.affinityBoost === 'anarchist') this.ai.telemetry.stasisCaptures += 1;
     if (choice.affinityBoost === 'royal') this.ai.telemetry.donutMissileCasts += 3;
     if (choice.affinityBoost === 'foot') this.ai.telemetry.stompKills += 1;
@@ -502,6 +543,7 @@ export class GameSimulation {
       if (k === 'digit1') this.usePotion('phase_step');
       if (k === 'digit2') this.usePotion('troll_blood');
       if (k === 'digit3') this.usePotion('mana_surge');
+      if (k === 'keyr') this.triggerAllyAssist();
     } else {
       this.keys.delete(k);
       if (k === 'shiftleft' || k === 'shiftright') this.toggleReflex(false);
@@ -563,6 +605,7 @@ export class GameSimulation {
         hitAny = true;
       }
     }
+    if (this.damageCurrentGenerator(hitX, hitY, 64, dmg)) hitAny = true;
     if (hitAny) {
       this.ai.telemetry.gauntletHits++;
       this.ai.telemetry.passiveIdleSeconds = 0;
@@ -617,6 +660,7 @@ export class GameSimulation {
         stompHits++;
       }
     }
+    this.damageCurrentGenerator(this.player.x, this.player.y, radius + 24, baseDmg);
     this.grantSkillXp('foot_pugilism', (this.stats.bootsEquipped ? 6 : 12) + stompHits * 6);
     this.evaluateAI();
   }
@@ -1126,7 +1170,9 @@ export class GameSimulation {
 
     const primalMult = this.stats.selectedRace === 'Primal' ? 1.15 : 1.0;
     const shrapnelMult = this.ai.scores.hoarderGreed >= 30 ? 1 + Math.min(0.3, this.ai.telemetry.junkItemsLooted * 0.03) : 1.0;
-    const finalDmg = Math.round(amount * primalMult * shrapnelMult);
+    const circusBonus = enemy.kind === 'magister_boss' && this.circusCluesFound >= 2 ? 1.2 : 1.0;
+    const deducBonus = enemy.kind === 'ghoul_amalgam_boss' && this.deductionSolved ? 1.25 : 1.0;
+    const finalDmg = Math.round(amount * primalMult * shrapnelMult * circusBonus * deducBonus);
 
     enemy.hp -= finalDmg;
     enemy.hitFlash = 0.14;
@@ -1158,7 +1204,8 @@ export class GameSimulation {
         life: 1.5,
       });
 
-      if (enemy.kind === 'krakaren_boss' || enemy.kind === 'ghoul_amalgam_boss') {
+      const gensAlive = this.getGeneratorProgress().total - this.getGeneratorProgress().destroyed;
+      if (enemy.kind === 'krakaren_boss' || (enemy.kind === 'ghoul_amalgam_boss' && gensAlive > 0)) {
         const addName = enemy.kind === 'krakaren_boss' ? 'Frenzied Downline Recruit' : 'Split Festering Ghoul';
         for (const offset of [-65, 65]) {
           this.enemies.push({
@@ -1199,8 +1246,8 @@ export class GameSimulation {
         y: core.y,
         vx: 0,
         vy: 0,
-        fuseMs: 4800,
-        maxFuseMs: 4800,
+        fuseMs: this.circusCluesFound >= 2 ? 6800 : 4800,
+        maxFuseMs: this.circusCluesFound >= 2 ? 6800 : 4800,
         blastRadius: 340,
         damage: 780,
         isDoomsday: true,
@@ -1314,6 +1361,22 @@ export class GameSimulation {
     }
 
     this.collapseSeconds = Math.max(0, this.collapseSeconds - dt);
+    if ((this.floor === 1 || this.floor === 2) && this.collapseSeconds <= 60 && !this.collapseRushActive && !this.isInSafeRoom()) {
+      this.collapseRushActive = true;
+      soundEngine.playAlarm();
+      this.pushChat('SYSTEM_AI', '⚠ COLLAPSE RUSH! Final 60s! Stay for a Platinum Box & +2 Stat Pts or hit the Stairs!', true);
+      this.onStateSync();
+    }
+    if (this.collapseRushActive && !this.isInSafeRoom()) {
+      this.ceilingDebrisTimer -= rawDt;
+      if (this.ceilingDebrisTimer <= 0) {
+        this.ceilingDebrisTimer = 1.6;
+        this.screenShake = Math.max(this.screenShake, 7);
+        const dx = 120 + Math.random() * (this.graph.width - 240);
+        const dy = 90 + Math.random() * (this.graph.height - 180);
+        this.fx.spawnExplosion(dx, dy, 48, false);
+      }
+    }
     if (this.collapseSeconds <= 0) {
       this.gameOverReason = 'FLOOR COLLAPSED! Every crawler still on the level was crushed instantly.';
       soundEngine.playExplosion(true);
@@ -1326,6 +1389,7 @@ export class GameSimulation {
     this.missileCd = Math.max(0, this.missileCd - dt);
     this.bombCd = Math.max(0, this.bombCd - dt);
     this.doorCooldown = Math.max(0, this.doorCooldown - rawDt);
+    this.assistCooldown = Math.max(0, this.assistCooldown - rawDt);
     this.mongo.pounceCd = Math.max(0, this.mongo.pounceCd - dt);
     this.katia.cd = Math.max(0, this.katia.cd - dt);
     this.elle.cd = Math.max(0, this.elle.cd - dt);
@@ -1421,6 +1485,34 @@ export class GameSimulation {
       }
     }
 
+    // Auto-pickup Phase 5 Clues (Dark Circus / Class Guild / Iron Tangle Transit)
+    const roomClue = this.currentRoom.blueprint.clue;
+    if (roomClue && !this.currentRoom.clueCollected) {
+      if (Math.hypot(roomClue.x - this.player.x, roomClue.y - this.player.y) < 38) {
+        this.currentRoom.clueCollected = true;
+        this.cluesCollected.push(roomClue);
+        this.stats.gold += 25;
+        soundEngine.playStasisSnap();
+        if (roomClue.kind === 'circus') {
+          this.circusCluesFound++;
+          const note = FLOOR_CIRCUS_QUEST_STEPS[Math.min(FLOOR_CIRCUS_QUEST_STEPS.length - 1, this.circusCluesFound - 1)];
+          this.pushChat('CIRCUS_QUEST', note, true);
+        } else if (roomClue.kind === 'transit') {
+          this.pushChat('TRANSIT_BOARD', `PINNED CLUE: ${roomClue.label} — press [M] to inspect!`, true);
+        }
+        this.floatingTexts.push({ x: roomClue.x, y: roomClue.y - 18, text: `CLUE: ${roomClue.label}! (+25g)`, color: '#facc15', life: 1.5 });
+        this.onStateSync();
+      }
+    }
+
+    // Auto-rescue Meadow Lark / Guild / Abyss Survivors once player approaches
+    const roomSurv = this.currentRoom.blueprint.survivor;
+    if (roomSurv && !this.currentRoom.survivorRescued) {
+      if (Math.hypot(roomSurv.x - this.player.x, roomSurv.y - this.player.y) < 52 && this.enemies.length === 0) {
+        this.rescueSurvivor(roomSurv.id, roomSurv.x, roomSurv.y);
+      }
+    }
+
     // Auto-pickup Junk
     const roomJunk = this.currentRoom.junk;
     for (let i = roomJunk.length - 1; i >= 0; i--) {
@@ -1477,6 +1569,26 @@ export class GameSimulation {
 
         if (this.isStairwellUnlocked() && Math.hypot(this.player.x - st.x, this.player.y - st.y) <= st.radius) {
           soundEngine.playAchievement();
+          if ((this.floor === 1 || this.floor === 2) && this.collapseRushActive && !this.collapseRushWon) {
+            this.collapseRushWon = true;
+            this.stats.unspentPoints += 2;
+            this.stats.gold += 65;
+            this.viewers += 250000;
+            this.lootBoxes.unshift(this.ai.mintAdaptiveBox('Platinum', '6-Hour Stairwell Gamble (Collapse Rush!)'));
+            this.pushChat('SYSTEM_AI', 'COLLAPSE RUSH SURVIVOR! +2 Stat Pts, +65g & Platinum Box for next floor!', true);
+          }
+          this.floorHighlight = {
+            completedFloor: this.floor,
+            totalKills: this.ai.telemetry.totalKills,
+            stompKills: this.ai.telemetry.stompKills,
+            bombKills: this.ai.telemetry.bombKills,
+            enemyHazardsCaught: this.ai.telemetry.enemyHazardsCaught,
+            closestFuseMs: this.ai.telemetry.closestFuseCaptureMs,
+            survivorsRescued: this.rescuedSurvivors.size,
+            roomsVisited: Array.from(this.rooms.values()).filter((r) => r.visited).length,
+            collapseRushWon: this.collapseRushWon,
+            dominantArchetype: this.ai.getDominantArchetype(),
+          };
           if (this.floor < 4) {
             this.pendingOdetteNextFloor = (this.floor + 1) as 2 | 3 | 4;
             this.onStateSync();
@@ -1798,6 +1910,7 @@ export class GameSimulation {
         this.damageEnemy(e, damage, 'bomb', true);
       }
     }
+    this.damageCurrentGenerator(x, y, radius + 26, damage);
 
     const barrels = this.currentRoom.barrels;
     for (let i = barrels.length - 1; i >= 0; i--) {
@@ -1849,6 +1962,11 @@ export class GameSimulation {
   }
 
   public getNearbyPrompt(): string | null {
+    if (this.currentRoom.blueprint.survivor && !this.currentRoom.survivorRescued) {
+      return this.enemies.length > 0
+        ? `CLEAR ENEMIES TO RESCUE ${this.currentRoom.blueprint.survivor.name.toUpperCase()}!`
+        : `WALK UP TO ${this.currentRoom.blueprint.survivor.name.toUpperCase()} TO RESCUE!`;
+    }
     if (this.isInSafeRoom()) {
       return 'INSIDE SAFE ROOM: Press [E] to Unbox Loot & Use Restroom';
     }
@@ -2073,6 +2191,99 @@ export class GameSimulation {
     this.onStateSync();
   }
 
+  private getGeneratorProgress(): { destroyed: number; total: number } {
+    let total = 0;
+    let destroyed = 0;
+    for (const r of this.rooms.values()) {
+      if (r.blueprint.generator) {
+        total++;
+        if (r.generatorHp <= 0) destroyed++;
+      }
+    }
+    return { destroyed, total };
+  }
+
+  private damageCurrentGenerator(x: number, y: number, reach: number, dmg: number): boolean {
+    const gen = this.currentRoom.blueprint.generator;
+    if (!gen || this.currentRoom.generatorHp <= 0) return false;
+    if (Math.hypot(gen.x - x, gen.y - y) > reach + 32) return false;
+    this.currentRoom.generatorHp = Math.max(0, this.currentRoom.generatorHp - dmg);
+    this.fx.spawnHit(gen.x, gen.y, '#4ade80');
+    this.floatingTexts.push({ x: gen.x, y: gen.y - 28, text: `-${dmg} GEN`, color: '#4ade80', life: 0.75 });
+    if (this.currentRoom.generatorHp <= 0) {
+      this.fx.spawnExplosion(gen.x, gen.y, 120, false);
+      soundEngine.playExplosion(true);
+      this.stats.gold += 55;
+      this.viewers += 180000;
+      const prog = this.getGeneratorProgress();
+      this.pushChat(
+        'MORDECAI',
+        prog.destroyed >= prog.total
+          ? 'BOTH GHOUL GENERATORS DOWN! The Station #48 Amalgam cannot split or summon reinforcements!'
+          : `${gen.name} destroyed! (${prog.destroyed}/${prog.total}) Destroy the other one!`,
+        true,
+      );
+      this.onStateSync();
+    }
+    return true;
+  }
+
+  private rescueSurvivor(id: SurvivorId, x: number, y: number): void {
+    const lore = SURVIVOR_ROSTER[id];
+    this.currentRoom.survivorRescued = true;
+    this.rescuedSurvivors.add(id);
+    this.stats.gold += lore.goldBonus;
+    this.viewers += 165000;
+    this.grantSkillXp('crowd_work', 24);
+    soundEngine.playAchievement();
+    this.floatingTexts.push({ x, y: y - 34, text: `RESCUED ${lore.name.toUpperCase()}! (+${lore.goldBonus}g)`, color: '#34d399', life: 1.7 });
+    this.pushChat('SAFE_ROOM', lore.safeRoomChat, true);
+    this.dialogues.unshift({
+      id: `rescue-${id}`,
+      speaker: lore.name.toUpperCase(),
+      roleTag: lore.role.toUpperCase(),
+      portrait: 'mordecai',
+      text: lore.rescueLine,
+    });
+    this.onStateSync();
+  }
+
+  public triggerAllyAssist(): void {
+    if (this.rescuedSurvivors.size === 0 || this.assistCooldown > 0 || this.gameOverReason || this.victoryComplete) return;
+    this.assistCooldown = 16;
+    soundEngine.playMagicMissile();
+    const heal = 22 + this.rescuedSurvivors.size * 6;
+    this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + heal);
+    this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + 18);
+    this.fx.spawnFrost(this.player.x, this.player.y);
+    this.blastRings.push({ x: this.player.x, y: this.player.y, maxR: 260, life: 1, color: '#34d399' });
+    for (const e of [...this.enemies]) {
+      if (!e.isRageElemental && Math.hypot(e.x - this.player.x, e.y - this.player.y) <= 270) {
+        this.damageEnemy(e, 48 + this.rescuedSurvivors.size * 18, 'ally', true);
+        e.chillTimer = Math.max(e.chillTimer, 2.2);
+      }
+    }
+    this.floatingTexts.push({ x: this.player.x, y: this.player.y - 38, text: `PARTY ASSIST! (+${heal} HP)`, color: '#34d399', life: 1.4 });
+    this.pushChat('PARTY_CALLIN', `Rescued survivors (${this.rescuedSurvivors.size}) answered the flare! +${heal} HP & shockwave!`, true);
+    this.onStateSync();
+  }
+
+  public solveTransitDeduction(optionId: string): { ok: boolean; msg: string } {
+    const opt = IRON_TANGLE_DEDUCTION_OPTIONS.find((o) => o.id === optionId);
+    if (!opt) return { ok: false, msg: 'Unknown route option.' };
+    if (!opt.isCorrect) return { ok: false, msg: opt.feedback };
+    if (!this.deductionSolved) {
+      this.deductionSolved = true;
+      this.stats.gold += 65;
+      this.viewers += 250000;
+      this.grantSkillXp('crowd_work', 28);
+      soundEngine.playAchievement();
+      this.pushChat('MORDECAI', 'Express Deduction verified! Stop #436 bypass mapped and Amalgam armor exposed!', true);
+      this.onStateSync();
+    }
+    return { ok: true, msg: opt.feedback };
+  }
+
   public getSnapshot(): UIStateSnapshot {
     const obj = FLOOR_OBJECTIVES[this.floor];
     return {
@@ -2109,6 +2320,15 @@ export class GameSimulation {
       inventory: this.inventory.getEntries(),
       activeChallenge: this.ai.activeChallenge ? { ...this.ai.activeChallenge } : null,
       corporatePatchNotice: this.corporatePatchNotice,
+      rescuedSurvivors: Array.from(this.rescuedSurvivors),
+      assistCooldown: this.assistCooldown,
+      collapseRushActive: this.collapseRushActive,
+      cluesCollected: [...this.cluesCollected],
+      circusCluesFound: this.circusCluesFound,
+      deductionSolved: this.deductionSolved,
+      generatorsDestroyed: this.getGeneratorProgress().destroyed,
+      generatorsTotal: this.getGeneratorProgress().total,
+      floorHighlight: this.floorHighlight,
     };
   }
 
@@ -2264,6 +2484,68 @@ export class GameSimulation {
       ctx.fillStyle = 'rgba(226,232,240,0.7)';
       ctx.font = '10px monospace';
       ctx.fillText(j.name, j.x + 10, j.y + 3);
+    }
+
+    // 8b. Phase 5 Survivors, Clues & Ghoul Generators
+    const surv = bp.survivor;
+    if (surv && !this.currentRoom.survivorRescued) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(surv.x, surv.y, 26 + Math.sin(this.animTime * 5) * 4, 0, Math.PI * 2);
+      ctx.strokeStyle = this.enemies.length === 0 ? '#34d399' : '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(surv.x, surv.y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`RESCUE: ${surv.name.toUpperCase()}`, surv.x, surv.y - 22);
+      ctx.restore();
+    }
+
+    const clue = bp.clue;
+    if (clue && !this.currentRoom.clueCollected) {
+      ctx.save();
+      ctx.translate(clue.x, clue.y + Math.sin(this.animTime * 4) * 3);
+      ctx.fillStyle = clue.kind === 'circus' ? '#e879f9' : '#facc15';
+      ctx.fillRect(-9, -11, 18, 22);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-9, -11, 18, 22);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`CLUE: ${clue.label}`, 0, -18);
+      ctx.restore();
+    }
+
+    const gen = bp.generator;
+    if (gen && this.currentRoom.generatorHp > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(gen.x, gen.y, 30, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.25)';
+      ctx.fill();
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(gen.x - 20, gen.y - 20, 40, 40);
+      ctx.fillStyle = '#86efac';
+      ctx.fillRect(gen.x - 10, gen.y - 10, 20, 20);
+      const pct = this.currentRoom.generatorHp / Math.max(1, this.currentRoom.generatorMaxHp);
+      ctx.fillStyle = 'rgba(15,23,42,0.85)';
+      ctx.fillRect(gen.x - 30, gen.y - 38, 60, 6);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(gen.x - 30, gen.y - 38, 60 * pct, 6);
+      ctx.fillStyle = '#dcfce7';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`⚡ ${gen.name}`, gen.x, gen.y - 44);
+      ctx.restore();
     }
 
     // 9. Companions — Katia (stance silhouettes) & Elle (ice shards)

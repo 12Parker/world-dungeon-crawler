@@ -11,6 +11,7 @@ import { OdetteTalkShowModal } from './components/OdetteTalkShowModal';
 import { PortraitAvatar } from './components/PortraitAvatar';
 import { SafeRoomModal } from './components/SafeRoomModal';
 import { TitlePrologue } from './components/TitlePrologue';
+import { TransitBoardModal } from './components/TransitBoardModal';
 import { GameSimulation, type UIStateSnapshot } from './engine/GameSimulation';
 import {
   auth,
@@ -37,6 +38,7 @@ export default function App() {
   const [safeRoomOpen, setSafeRoomOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
+  const [transitOpen, setTransitOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [activeToastId, setActiveToastId] = useState<string | null>(null);
 
@@ -124,7 +126,7 @@ export default function App() {
       last = now;
       const sim = simRef.current!;
 
-      if (!safeRoomOpen && !cookbookOpen && !bagOpen) {
+      if (!safeRoomOpen && !cookbookOpen && !bagOpen && !transitOpen) {
         sim.update(dt);
       }
 
@@ -144,7 +146,7 @@ export default function App() {
 
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [started, safeRoomOpen, cookbookOpen, bagOpen]);
+  }, [started, safeRoomOpen, cookbookOpen, bagOpen, transitOpen]);
 
   useEffect(() => {
     if (!started) return;
@@ -156,6 +158,11 @@ export default function App() {
         setSafeRoomOpen(false);
         setCookbookOpen(false);
         setBagOpen(false);
+        setTransitOpen(false);
+        return;
+      }
+      if (e.code === 'KeyM' && sim.floor === 4) {
+        setTransitOpen((v) => !v);
         return;
       }
       if (e.code === 'KeyI') {
@@ -313,6 +320,17 @@ export default function App() {
             Bag &amp; Skills [I]
           </button>
 
+          {snap.floor === 4 && (
+            <button
+              id="btn-open-transit"
+              className="btn-ghost"
+              style={{ borderColor: snap.deductionSolved ? 'var(--accent-emerald)' : 'var(--accent-cyan)', color: snap.deductionSolved ? 'var(--accent-emerald)' : 'var(--accent-cyan)' }}
+              onClick={() => setTransitOpen(true)}
+            >
+              Transit Board [M]
+            </button>
+          )}
+
           <button
             id="btn-open-saferoom"
             className="btn-ghost"
@@ -372,6 +390,29 @@ export default function App() {
               }}
               onContextMenu={(e) => e.preventDefault()}
             />
+
+            {snap.collapseRushActive && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  background: 'rgba(127, 29, 29, 0.92)',
+                  border: '1px solid #f59e0b',
+                  borderRadius: 999,
+                  padding: '5px 14px',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.73rem',
+                  color: '#fef08a',
+                  fontWeight: 700,
+                  pointerEvents: 'none',
+                  zIndex: 4,
+                }}
+              >
+                ⚠ COLLAPSE RUSH! Final 60s Gamble — Hit Stairwell for +2 Stat Pts &amp; Platinum Box!
+              </div>
+            )}
 
             {snap.activeChallenge && (
               <div
@@ -762,6 +803,34 @@ export default function App() {
               )}
             </div>
 
+            {/* Phase 5: Rescued Survivors Party Assist + Floor Set-Piece Status */}
+            {(snap.rescuedSurvivors.length > 0 || snap.floor === 3 || snap.floor === 4) && (
+              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line-subtle)', fontSize: '0.72rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {snap.rescuedSurvivors.length > 0 && (
+                  <button
+                    className="btn-ghost"
+                    disabled={snap.assistCooldown > 0}
+                    style={{ padding: '4px 8px', fontSize: '0.7rem', borderColor: 'var(--accent-emerald)', color: 'var(--accent-emerald)' }}
+                    onClick={() => sim.triggerAllyAssist()}
+                  >
+                    {snap.assistCooldown > 0
+                      ? `Party Assist [R] (${Math.ceil(snap.assistCooldown)}s)`
+                      : `Call Party Assist [R] (${snap.rescuedSurvivors.length} Saved)`}
+                  </button>
+                )}
+                {snap.floor === 3 && (
+                  <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)', fontSize: '0.68rem' }}>
+                    Dark Circus Clues: {snap.circusCluesFound}/3 {snap.circusCluesFound >= 2 ? '• Doomsday +2s!' : ''}
+                  </div>
+                )}
+                {snap.floor === 4 && (
+                  <div style={{ fontFamily: 'var(--font-mono)', color: snap.generatorsDestroyed >= snap.generatorsTotal ? 'var(--accent-emerald)' : 'var(--accent-cyan)', fontSize: '0.68rem' }}>
+                    Generators: {snap.generatorsDestroyed}/{snap.generatorsTotal} • Board: {snap.deductionSolved ? 'SOLVED' : 'Press [M]'}
+                  </div>
+                )}
+              </div>
+            )}
+
             {snap.katiaUnlocked && (
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line-subtle)', fontSize: '0.73rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -892,7 +961,16 @@ export default function App() {
       {snap.pendingOdetteNextFloor && (
         <OdetteTalkShowModal
           nextFloor={snap.pendingOdetteNextFloor}
-          onCompleteChoice={(choice, nf) => sim.resolveOdetteChoice(choice, nf)}
+          highlightReel={snap.floorHighlight}
+          onCompleteChoice={(choice, nf, zevBonus) => sim.resolveOdetteChoice(choice, nf, zevBonus)}
+        />
+      )}
+
+      {transitOpen && (
+        <TransitBoardModal
+          snap={snap}
+          onClose={() => setTransitOpen(false)}
+          onSolveDeduction={(id) => sim.solveTransitDeduction(id)}
         />
       )}
 

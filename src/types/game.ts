@@ -18,7 +18,47 @@ export type KatiaMorphStance = 'SHIELD' | 'RAM' | 'ANCHOR';
 
 export type DoorDirection = 'N' | 'S' | 'E' | 'W';
 
-export type RoomKind = 'safe_hub' | 'combat' | 'miniboss' | 'portal' | 'boss_stairs';
+export type RoomKind =
+  | 'safe_hub'
+  | 'combat'
+  | 'miniboss'
+  | 'portal'
+  | 'boss_stairs'
+  | 'rescue'
+  | 'guild'
+  | 'generator'
+  | 'circus';
+
+export type SurvivorId = 'imani' | 'elle_f1' | 'brandon_chris' | 'guild_mentor' | 'abyss_crawlers';
+
+export interface FloorHighlightReel {
+  completedFloor: FloorNumber;
+  totalKills: number;
+  stompKills: number;
+  bombKills: number;
+  enemyHazardsCaught: number;
+  closestFuseMs: number;
+  survivorsRescued: number;
+  roomsVisited: number;
+  collapseRushWon: boolean;
+  dominantArchetype: PlaystyleArchetypeTag;
+}
+
+export interface ZevCipherOption {
+  id: string;
+  quote: string;
+  decodesCorrectly: boolean;
+  zevReply: string;
+  bonusGold: number;
+  bonusViewers: number;
+}
+
+export interface ZevCipherPuzzle {
+  nextFloor: 2 | 3 | 4;
+  censorAlert: string;
+  hint: string;
+  options: ZevCipherOption[];
+}
 
 export interface RoomNodeSummary {
   id: string;

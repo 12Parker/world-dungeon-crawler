@@ -14,8 +14,17 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
     if (r.kind === 'miniboss') return '!';
     if (r.kind === 'portal') return 'P';
     if (r.kind === 'boss_stairs') return '★';
+    if (r.kind === 'rescue') return 'R';
+    if (r.kind === 'guild') return 'G';
+    if (r.kind === 'generator') return '⚡';
+    if (r.kind === 'circus') return 'C';
     return r.cleared ? '✓' : '•';
   };
+
+  const posFor = (r: RoomNodeSummary) => ({
+    cx: 34 + r.gx * 64,
+    cy: 24 + r.gy * 44,
+  });
 
   return (
     <div className="panel-box">
@@ -40,16 +49,14 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
         {currentRoomTitle}
       </div>
 
-      <svg viewBox="0 0 260 135" style={{ width: '100%', height: 'auto', background: 'var(--bg-inset)', borderRadius: 8 }}>
+      <svg viewBox="0 0 264 138" style={{ width: '100%', height: 'auto', background: 'var(--bg-inset)', borderRadius: 8 }}>
         {/* Connectors */}
         {visibleRooms.map((r) => {
-          const cx = 36 + r.gx * 62;
-          const cy = 24 + r.gy * 44;
+          const { cx, cy } = posFor(r);
           return Object.values(r.doors).map((targetId) => {
             const target = visibleRooms.find((x) => x.id === targetId);
             if (!target) return null;
-            const tx = 36 + target.gx * 62;
-            const ty = 24 + target.gy * 44;
+            const { cx: tx, cy: ty } = posFor(target);
             return (
               <line
                 key={`${r.id}-${target.id}`}
@@ -66,8 +73,7 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
 
         {/* Room Nodes */}
         {visibleRooms.map((r) => {
-          const cx = 36 + r.gx * 62;
-          const cy = 24 + r.gy * 44;
+          const { cx, cy } = posFor(r);
           const fill = r.isCurrent
             ? 'hsl(38, 94%, 56%)'
             : !r.visited
@@ -76,6 +82,14 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
             ? 'hsl(154, 70%, 35%)'
             : r.kind === 'boss_stairs'
             ? 'hsl(4, 80%, 48%)'
+            : r.kind === 'rescue'
+            ? 'hsl(190, 75%, 36%)'
+            : r.kind === 'generator'
+            ? 'hsl(120, 55%, 32%)'
+            : r.kind === 'circus'
+            ? 'hsl(280, 55%, 42%)'
+            : r.kind === 'guild'
+            ? 'hsl(45, 75%, 38%)'
             : 'hsl(215, 18%, 24%)';
           const textCol = r.isCurrent ? '#090d14' : '#f8fafc';
 
@@ -111,17 +125,21 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '4px 8px',
           marginTop: 6,
-          fontSize: '0.67rem',
+          fontSize: '0.64rem',
           fontFamily: 'var(--font-mono)',
           color: 'var(--text-muted)',
         }}
       >
-        <span>S: Safe Room</span>
-        <span>!: Mini-Boss</span>
-        <span>★: Boss/Stairs</span>
-        <span>?: Fog</span>
+        <span>S:Safe</span>
+        <span>R:Rescue</span>
+        <span>G:Guild</span>
+        <span>C:Circus</span>
+        <span>⚡:Gen</span>
+        <span>!:Mini</span>
+        <span>★:Boss</span>
       </div>
     </div>
   );

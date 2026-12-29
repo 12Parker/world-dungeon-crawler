@@ -14,6 +14,7 @@ A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl
 - **Usage-Based Skills (Lvl 1–15 / Primal Lvl 20):** Six organic skills (*Explosives Handling*, *Foot-to-Face Pugilism*, *Magic Missile*, *Trap Disarming*, *Armor Mass Control*, *Crowd Work*) with milestone mutations at Levels 5, 10, 15, and Primal-only Level 20 capstones.
 - **Bopca Diner, Vendors & Crafting Benches:** Spend Gold on floor-duration Bopca meals, neutral Borant vending, alignment-unlocked **Desperado Club** / **Club Vanquisher** merchants, **Mordecai's Alchemy Bench**, and **Carl's Sapper Table**.
 - **System AI Director 2.0:** 36 behavioral achievement triggers, adaptive loot boxes, dynamic playstyle mutations, anti-camping ambushes, covert *Dungeon Anarchist's Cookbook*, and live mid-combat **Sponsor Challenges**.
+- **Branching Quests, 9-Room Floors & Iron Tangle Puzzle (Phase 5):** All 4 floors now feature 9-room 4x3 fog-of-war maps with **Meadow Lark survivor rescues** (Imani, Elle, Brandon & Chris, Guild Master Vex, Abyss Line-4 Crawlers) unlocking `[R]` cooperative assists; the **6-Hour Stairwell Gamble / Collapse Rush** on Floors 1–2; a 3-clue **Dark Circus** chain extending the Floor 3 Doomsday fuse; **Ghoul Generators** and an interactive **Transit Line Deduction Board** (`[M]`) on Floor 4; plus **Odette Highlight Reels** and **coded 90s-sitcom Zev cipher chats**.
 - **Cloud Persistence:** Firebase Auth (Google Sign-In) + Firestore for shared *Cookbook* notes (`cookbook_notes`) and the Galactic Hall of Records (`crawler_runs`), served from Google Cloud Run.
 
 ## Controls
@@ -30,6 +31,8 @@ A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl
 | Capture Hazard to Stasis | `F` |
 | Throw Next Stasis Hazard | `T` |
 | Cycle Katia Stance (F3+) | `V` |
+| Call Rescued Party Assist | `R` |
+| Transit Line Deduction Board (F4) | `M` |
 | Sanitation Violation (F1–F2) | `X` |
 | Potion Belt (Phase / Regen / Mana) | `1` / `2` / `3` |
 | Spatial Inventory & Skills | `I` |

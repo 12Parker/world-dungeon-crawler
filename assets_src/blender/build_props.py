@@ -12,7 +12,7 @@ import common as c  # noqa: E402
 def build() -> None:
     c.reset_scene()
 
-    m_wood = c.make_mat_tex("Barrel_TNT", "barrel_tnt.png", roughness=0.68, normal_strength=1.15, use_vertex_ao=True)
+    m_wood = c.make_mat_tex("Barrel_TNT", "barrel_tnt.png", roughness=0.66, normal_strength=0.55, use_vertex_ao=False)
     m_iron = c.make_mat_solid("Barrel_Iron", (0.16, 0.17, 0.20, 1.0), roughness=0.38, metallic=0.86)
     m_lid = c.make_mat_solid("Barrel_Lid", (0.42, 0.14, 0.12, 1.0), roughness=0.76)
 

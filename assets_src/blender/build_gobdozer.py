@@ -21,8 +21,8 @@ import common as c  # noqa: E402
 def build() -> None:
     c.reset_scene()
 
-    m_brass = c.make_mat_tex("Gobdozer_Brass", "gobdozer_brass.png", roughness=0.30, metallic=0.88, normal_strength=1.15, use_vertex_ao=True)
-    m_steel = c.make_mat_tex("Gobdozer_Steel", "gobdozer_steel.png", roughness=0.38, metallic=0.84, normal_strength=1.10, use_vertex_ao=True)
+    m_brass = c.make_mat_tex("Gobdozer_Brass", "gobdozer_brass.png", roughness=0.30, metallic=0.86, normal_strength=0.50, use_vertex_ao=False)
+    m_steel = c.make_mat_tex("Gobdozer_Steel", "gobdozer_steel.png", roughness=0.38, metallic=0.82, normal_strength=0.48, use_vertex_ao=False)
     m_dark_iron = c.make_mat_solid("Gobdozer_DarkIron", (0.13, 0.14, 0.16, 1.0), roughness=0.50, metallic=0.80)
     m_tread = c.make_mat_solid("Gobdozer_Tread", (0.09, 0.09, 0.10, 1.0), roughness=0.82, metallic=0.22)
     m_fire = c.make_mat_tex("Gobdozer_Fire", "gobdozer_firebox.png", roughness=0.2, normal_strength=0.0, emissive=True, emission_strength=3.8)

@@ -39,24 +39,31 @@ export class AnimRigController {
     if (atkClip) {
       this.actions.attack = this.mixer.clipAction(atkClip);
       this.actions.attack.setLoop(THREE.LoopOnce, 1);
-      this.actions.attack.clampWhenFinished = false;
+      this.actions.attack.clampWhenFinished = true;
     }
     if (hitClip) {
       this.actions.hit = this.mixer.clipAction(hitClip);
       this.actions.hit.setLoop(THREE.LoopOnce, 1);
-      this.actions.hit.clampWhenFinished = false;
+      this.actions.hit.clampWhenFinished = true;
     }
   }
 
   public setState(state: AnimState): void {
     const next = this.actions[state] ?? this.actions.idle;
-    if (!next || (state === this.currentState && next === this.current)) return;
+    if (!next) return;
+    if (state === this.currentState && next === this.current) {
+      if ((state === 'attack' || state === 'hit') && !next.isRunning()) {
+        next.reset().play();
+      }
+      return;
+    }
     if (this.current) {
       next.reset();
       next.enabled = true;
       next.setEffectiveTimeScale(1);
       next.setEffectiveWeight(1);
       this.current.crossFadeTo(next, 0.16, true);
+      next.play();
     } else {
       next.reset().play();
     }

@@ -44,8 +44,10 @@ export class SceneManager {
 
   private pbr = new ProceduralPBRTextures();
   private carl: CarlRig3D;
+  private carlYaw = 0;
   private donut: THREE.Group;
   private donutPos = new THREE.Vector3(-0.9, 0, 0.5);
+  private donutYaw = 0;
   private mongo: THREE.Group;
   private katia: ReturnType<typeof createKatiaRig3D>;
   private elle: ReturnType<typeof createElleRig3D>;
@@ -79,16 +81,16 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.32;
 
     this.camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.2, 120);
     this.scene.background = new THREE.Color(0x131110);
     this.scene.fog = new THREE.FogExp2(0x131110, 0.014);
 
-    this.ambientLight = new THREE.HemisphereLight(0xdbeafe, 0x3b2d22, 1.02);
+    this.ambientLight = new THREE.HemisphereLight(0xe0ecff, 0x3f3126, 1.12);
     this.scene.add(this.ambientLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xffdfb0, 1.65);
+    this.keyLight = new THREE.DirectionalLight(0xffe4b8, 1.75);
     this.keyLight.position.set(12, 22, 10);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
@@ -232,11 +234,14 @@ export class SceneManager {
       tl.intensity = 13.5 + Math.sin(t * 11 + i * 2.3) * 2.0 + Math.sin(t * 23 + i) * 0.8;
     }
 
-    // 1. Update Carl (live gear sockets + bespoke Blender 4.0 skeletal animations!)
+    // 1. Update Carl (smooth shortest-angle turn + live gear sockets + skeletal animations!)
     const px = toWorldX(rs.player.x);
     const pz = toWorldZ(rs.player.y);
     this.carl.root.position.set(px, 0, pz);
-    this.carl.bodyPivot.rotation.y = -rs.player.facingAngle + Math.PI / 2;
+    const targetCarlYaw = -rs.player.facingAngle + Math.PI / 2;
+    const carlDiff = Math.atan2(Math.sin(targetCarlYaw - this.carlYaw), Math.cos(targetCarlYaw - this.carlYaw));
+    this.carlYaw += carlDiff * (1 - Math.exp(-16 * dt));
+    this.carl.bodyPivot.rotation.y = this.carlYaw;
     const swing = rs.player.moving ? Math.sin(t * 14) * 0.45 : 0;
     this.carl.leftLeg.rotation.x = swing;
     this.carl.rightLeg.rotation.x = -swing;
@@ -259,11 +264,16 @@ export class SceneManager {
     const targetDX = px + Math.cos(sideAngle) * 1.05;
     const targetDZ = pz + Math.sin(sideAngle) * 1.05;
     const dLerp = 1 - Math.exp(-6.5 * dt);
-    this.donutPos.x += (targetDX - this.donutPos.x) * dLerp;
-    this.donutPos.z += (targetDZ - this.donutPos.z) * dLerp;
+    const stepDX = (targetDX - this.donutPos.x) * dLerp;
+    const stepDZ = (targetDZ - this.donutPos.z) * dLerp;
+    this.donutPos.x += stepDX;
+    this.donutPos.z += stepDZ;
     const dDist = Math.hypot(targetDX - this.donutPos.x, targetDZ - this.donutPos.z);
     this.donut.position.set(this.donutPos.x, 0, this.donutPos.z);
-    this.donut.rotation.y = -rs.player.facingAngle + Math.PI / 2;
+    const targetDonutYaw = dDist > 0.14 ? Math.atan2(stepDX, stepDZ) : this.carlYaw;
+    const dDiff = Math.atan2(Math.sin(targetDonutYaw - this.donutYaw), Math.cos(targetDonutYaw - this.donutYaw));
+    this.donutYaw += dDiff * (1 - Math.exp(-12 * dt));
+    this.donut.rotation.y = this.donutYaw;
     const dAnim = this.donut.userData.anim as AnimRigController | undefined;
     if (dAnim) {
       dAnim.setState(dDist > 0.18 || rs.player.moving ? 'move' : 'idle');

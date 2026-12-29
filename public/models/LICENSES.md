@@ -1,19 +1,14 @@
 # 3D Asset Provenance & Licenses
 
-## Studio-Grade Floor 1 Library (MakeHuman CC0 + Bespoke Blender 4.0 + Full PBR/AO)
-Reproducible pipeline in `assets_src/` (`fetch_bases.py`, `gen_textures.py`, `blender/mh_loader.py`, `blender/common.py`, `blender/build_*.py`). Every model ships with embedded **albedo + OpenGL tangent-space normal + roughness maps** and **BVH-baked vertex Ambient Occlusion (`COLOR_0`)**:
-
-### MakeHuman (CC0-1.0 Public Domain)
-Source: `https://github.com/makehumancommunity/makehuman` (bundled CC0 mesh `base.obj`, smooth skinning weights `default_weights.mhw`, morph targets, and `low-poly.obj` eyes)
-- `carl.glb` — Heroic muscular male base + shell-extracted open distressed brown leather jacket, red heart-patterned boxer shorts, riveted steel Sapper Gauntlets, swept-back voxel-fused hair (`Attack`, `Hit`, `Idle`, `Walk`).
-- `goblin.glb` — Morphed feral goblin anatomy + shell-extracted leather loincloth/harness, iron scimitar, oak buckler shield (`Attack`, `Hit`, `Idle`, `Walk`).
-- `mordecai.glb` — Compact scholar humanoid base + seamless voxel-remeshed rat-kin head, gold spectacles, shell-extracted burgundy waistcoat, quill, Guild Ledger (`Idle`).
-
-### Bespoke Project Originals (Seamless Voxel-Remeshed & Hard-Surface Blender 4.0)
-- `donut.glb` — Seamless voxel-remeshed fluffy ginger-orange Persian show cat with silky fur normal/roughness maps, emerald eyes, jeweled 5-point gold tiara, curled plume tail (`Attack`, `Idle`, `Walk`).
-- `mongo.glb` — Seamless voxel-remeshed feathered teal Velociraptor with glossy diamond scale normal/roughness maps, feather crest, sickle claws, crimson spiked collar (`Attack`, `Hit`, `Idle`, `Walk`).
-- `gobdozer_boss.glb` — Steampunk brushed riveted brass boiler with 3D bolt heads, brass pressure gauge, valve handwheel, glowing molten orange slatted firebox grille, tank treads, spiked steel plow (`Attack`, `Idle`, `Walk`).
-- `prop_barrel.glb` — Crimson wooden stave barrel with 3D riveted iron hoops and white skull-and-crossbones emblem.
+## Stylized Cartoon Floor 1 Library (Bespoke Blender 4.0)
+Original rigged `.glb` models created procedurally in this repository via `assets_src/gen_textures.py` and `assets_src/blender/build_*.py` (arms-down natural rest poses, clean stylized cartoon textures, smooth Voxel-Remeshed silhouettes, hard-surface normal/roughness maps only on metal/leather/wood):
+- `carl.glb` — Heroic cartoon barefoot Carl (open caramel-brown stitched leather jacket, cherry-red heart-patterned boxer shorts, chunky gleaming steel Sapper Gauntlets, swept-back hair quiff, big expressive eyes).
+- `donut.glb` — Velvety plush ginger-orange cartoon Persian show cat Princess Donut (sparkling emerald eyes with dual catchlights, cream chest bib, 5-point jeweled gold tiara, curled plume tail).
+- `mongo.glb` — Sleek cartoon turquoise Velociraptor Mongo (dorsal tiger stripes, bright amber eyes, cyan feather crest & tail fan, sickle claws, snug red spiked collar).
+- `mordecai.glb` — Charming upright cartoon rat-kin mentor Mordecai (royal burgundy waistcoat with gold trim, gold wire spectacles, pink-lined round ears, quill & Guild Ledger).
+- `goblin.glb` — Vibrant emerald-lime cartoon Goblin Scrapper (pointed ears, grumpy yellow eyes, oak buckler shield, silver-iron scimitar).
+- `gobdozer_boss.glb` — Steampunk brushed riveted brass boiler with 3D bolts, pressure gauge dial, valve wheel, glowing slatted firebox grille, tank treads, and spiked steel plow.
+- `prop_barrel.glb` — Crimson wooden stave barrel with 3D riveted iron hoops and white skull-and-crossbones stencil.
 
 ## CC0-1.0 Open-Source Assets (Floors 2–4 & Dungeon Dressing)
 Verified **CC0-1.0 Universal (Public Domain)** — free for personal and commercial use.

@@ -1,5 +1,4 @@
-"""Build studio-grade Mordecai (upright rat-kin scholar) from MakeHuman CC0 body +
-seamless Voxel-Remeshed rat-kin head + shell-extracted burgundy guild waistcoat + PBR + AO
+"""Build charming CARTOON Mordecai (upright rat-kin guild scholar, arms naturally holding Ledger!)
 -> public/models/mordecai.glb
 """
 from __future__ import annotations
@@ -7,129 +6,102 @@ from __future__ import annotations
 import math
 import os
 import sys
-from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
-import mh_loader as mh  # noqa: E402
 
 
 def build() -> None:
     c.reset_scene()
 
-    m_fur = c.make_mat_tex("Mordecai_Fur", "mordecai_fur.png", roughness=0.76, normal_strength=0.95, use_vertex_ao=True)
-    m_vest = c.make_mat_tex("Mordecai_Vest", "mordecai_vest.png", roughness=0.74, normal_strength=0.85, use_vertex_ao=True)
-    m_pants = c.make_mat_solid("Mordecai_Pants", (0.14, 0.13, 0.13, 1.0), roughness=0.84)
-    m_pink = c.make_mat_solid("Mordecai_Pink", (0.80, 0.54, 0.56, 1.0), roughness=0.56)
-    m_gold = c.make_mat_solid("Mordecai_Gold", (0.94, 0.74, 0.24, 1.0), roughness=0.20, metallic=0.94)
-    m_eye = c.make_mat_solid("Mordecai_Eye", (0.06, 0.06, 0.08, 1.0), roughness=0.08)
-    m_ledger = c.make_mat_tex("Mordecai_Ledger", "carl_leather.png", roughness=0.50, normal_strength=0.85)
-    m_page = c.make_mat_solid("Mordecai_Page", (0.93, 0.88, 0.75, 1.0), roughness=0.88)
-    m_lens = c.make_mat_solid("Mordecai_Lens", (0.76, 0.90, 0.98, 1.0), roughness=0.06)
+    m_fur = c.make_mat_tex("Mordecai_Fur", "mordecai_fur.png", roughness=0.72, normal_strength=0.0, use_vertex_ao=False)
+    m_vest = c.make_mat_tex("Mordecai_Vest", "mordecai_vest.png", roughness=0.68, normal_strength=0.0, use_vertex_ao=False)
+    m_pants = c.make_mat_solid("Mordecai_Pants", (0.20, 0.19, 0.22, 1.0), roughness=0.80)
+    m_pink = c.make_mat_solid("Mordecai_Pink", (0.90, 0.62, 0.64, 1.0), roughness=0.52)
+    m_gold = c.make_mat_solid("Mordecai_Gold", (0.98, 0.78, 0.22, 1.0), roughness=0.18, metallic=0.92)
+    m_eye = c.make_mat_solid("Mordecai_Eye", (0.06, 0.06, 0.09, 1.0), roughness=0.06)
+    m_glint = c.make_mat_solid("Mordecai_Glint", (1.0, 1.0, 1.0, 1.0), roughness=0.04, emission=(1.0, 1.0, 1.0, 1.0), emission_strength=1.5)
+    m_ledger = c.make_mat_tex("Mordecai_Ledger", "carl_leather.png", roughness=0.52, normal_strength=0.35)
+    m_page = c.make_mat_solid("Mordecai_Page", (0.96, 0.92, 0.80, 1.0), roughness=0.82)
+    m_lens = c.make_mat_solid("Mordecai_Lens", (0.78, 0.92, 1.0, 1.0), roughness=0.06)
 
-    # Compact humanoid scholar body (mask human head above neck base — replaced with seamless sculpted rat-kin head!)
-    arm, body, joints = mh.load_mh_character(
-        "Mordecai",
-        target_height=1.34,
-        morphs=[("caucasian-male-young.target", 0.5), ("universal-male-young-minmuscle-minweight.target", 0.35)],
-        skin_mat=m_fur,
-        face_filter=lambda pt, _g: pt.z < 1.13,
-        decimate_ratio=0.52,
+    # Arms built naturally IN FRONT holding Ledger & Quill — ZERO sideways A-pose!
+    arm = c.build_armature(
+        "Mordecai_Rig",
+        [
+            ("Root", (0, 0, 0), (0, 0, 0.1), None),
+            ("Spine", (0, 0, 0.44), (0, 0, 0.86), "Root"),
+            ("Head", (0, -0.02, 0.88), (0, -0.04, 1.24), "Spine"),
+            ("ArmL", (0.19, 0.0, 0.80), (0.22, -0.24, 0.64), "Spine"),
+            ("ArmR", (-0.19, 0.0, 0.80), (-0.21, -0.24, 0.72), "Spine"),
+            ("Tail1", (0, 0.14, 0.42), (0, 0.36, 0.28), "Spine"),
+            ("Tail2", (0, 0.36, 0.28), (0.14, 0.54, 0.12), "Tail1"),
+        ],
     )
-    c.bake_vertex_ao(body, distance=0.20, floor_val=0.60)
-    objs = [body]
+    objs = []
 
-    pelvis_z = joints["joint-pelvis"].z
-    sp4_z = joints["joint-spine-4"].z
-    sp1_z = joints["joint-spine-1"].z
-    head_c = joints["joint-head"]
+    def add(obj, bone: str, uv: str = "none"):
+        if uv == "smart":
+            c.uv_smart(obj)
+        elif uv == "cyl":
+            c.uv_cylindrical_z(obj)
+        c.skin_part_to_bone(obj, arm, bone)
+        objs.append(obj)
 
-    # Shell-extracted burgundy guild waistcoat + dark tailored trousers
-    vest = mh.extract_clothing_shell(
-        body, arm, "Mordecai_Vest",
-        lambda p, _n: (sp4_z - 0.02) <= p.z <= (sp1_z + 0.04) and abs(p.x) < 0.21,
-        m_vest, offset=0.015, thickness=0.010, uv_mode="cyl",
-    )
-    c.bake_vertex_ao(vest, distance=0.18, floor_val=0.60)
-    objs.append(vest)
-
-    pants = mh.extract_clothing_shell(
-        body, arm, "Mordecai_Pants",
-        lambda p, _n: 0.14 <= p.z <= (sp4_z + 0.02) and abs(p.x) < 0.22,
-        m_pants, offset=0.010, thickness=0.008, uv_mode="smart",
-    )
-    objs.append(pants)
-
-    # Brass buttons down front of waistcoat
-    for bz in (sp4_z + 0.07, sp4_z + 0.15, sp4_z + 0.23):
-        btn = c.make_sphere(f"Btn_{bz:.2f}", (0, -0.132, bz), (0.011, 0.009, 0.011), m_gold, 10, 8)
-        c.skin_part_to_bone(btn, arm, "Chest")
-        objs.append(btn)
-
-    # --- SEAMLESS VOXEL-REMESHED RAT-KIN HEAD ---
-    hz = head_c.z + 0.055
-    head_parts = [
-        c.make_sphere("RH_Skull", (0, 0.005, hz), (0.112, 0.128, 0.106), m_fur, 22, 16),
-        c.make_tube("RH_Snout", [(0, -0.06, hz - 0.02), (0, -0.185, hz - 0.028), (0, -0.265, hz - 0.032)], [0.078, 0.050, 0.024], m_fur, sides=16),
-        c.make_sphere("RH_Jaw", (0, -0.11, hz - 0.056), (0.064, 0.088, 0.044), m_fur, 16, 10),
-        c.make_sphere("RH_Neck", (0, 0.0, hz - 0.095), (0.064, 0.068, 0.068), m_fur, 16, 10),
-    ]
-    rat_head = c.voxel_fuse(head_parts, "Mordecai_RatHead", m_fur, voxel_size=0.007, smooth_iters=4, target_faces=3600)
-    c.bake_vertex_ao(rat_head, distance=0.14, floor_val=0.60)
-    c.skin_part_to_bone(rat_head, arm, "Head")
-    objs.append(rat_head)
-
-    nose = c.make_sphere("Mordecai_Nose", (0, -0.275, hz - 0.026), (0.022, 0.018, 0.018), m_pink, 12, 10)
-    c.skin_part_to_bone(nose, arm, "Head")
-    objs.append(nose)
+    torso = c.make_tube("Vest_Torso", [(0, 0.02, 0.42), (0, 0.0, 0.62), (0, -0.02, 0.84)], [0.195, 0.212, 0.172], m_vest, sides=24, flatten_x=1.08, flatten_y=0.88)
+    c.apply_subsurf(torso, 1)
+    add(torso, "Spine", uv="cyl")
+    add(c.make_torus("Belt", (0, 0.0, 0.50), 0.184, 0.022, m_ledger, major_seg=24, minor_seg=8), "Spine")
+    add(c.make_box("Buckle", (0, -0.196, 0.50), (0.062, 0.024, 0.052), m_gold, bevel=0.008), "Spine")
+    for bz in (0.60, 0.70, 0.79):
+        add(c.make_sphere(f"Button_{bz:.2f}", (0, -0.186, bz), (0.015, 0.011, 0.015), m_gold, 10, 8), "Spine")
 
     for side, sgn in (("L", 1.0), ("R", -1.0)):
-        ear = c.make_cyl(f"MEar_{side}", (sgn * 0.115, 0.032, hz + 0.115), 0.074, 0.074, 0.020, m_fur, verts=20, rot=(math.radians(78), 0, math.radians(-24 * sgn)))
-        ear_in = c.make_cyl(f"MEarIn_{side}", (sgn * 0.115, 0.020, hz + 0.115), 0.052, 0.052, 0.014, m_pink, verts=18, rot=(math.radians(78), 0, math.radians(-24 * sgn)))
-        eye = c.make_sphere(f"MEye_{side}", (sgn * 0.052, -0.112, hz + 0.022), (0.018, 0.016, 0.018), m_eye, 12, 10)
-        rim = c.make_torus(f"MSpecRim_{side}", (sgn * 0.048, -0.148, hz + 0.012), 0.029, 0.0045, m_gold, rot=(math.radians(82), 0, 0), major_seg=22, minor_seg=8)
-        lens = c.make_cyl(f"MSpecLens_{side}", (sgn * 0.048, -0.148, hz + 0.012), 0.025, 0.025, 0.004, m_lens, verts=18, rot=(math.radians(82), 0, 0))
-        for eo in (ear, ear_in, eye, rim, lens):
-            c.skin_part_to_bone(eo, arm, "Head")
-            objs.append(eo)
-    bridge = c.make_box("MSpecBridge", (0, -0.152, hz + 0.015), (0.038, 0.007, 0.007), m_gold, bevel=0.002)
-    c.skin_part_to_bone(bridge, arm, "Head")
-    objs.append(bridge)
+        leg = c.make_tube(f"Leg_{side}", [(sgn * 0.11, 0, 0.44), (sgn * 0.115, 0.01, 0.22), (sgn * 0.115, 0.02, 0.06)], [0.088, 0.068, 0.050], m_pants, sides=16)
+        add(leg, "Spine")
+        add(c.make_box(f"Foot_{side}", (sgn * 0.115, -0.045, 0.032), (0.084, 0.155, 0.064), m_pink, bevel=0.024), "Spine")
 
-    # Guild Ledger in left hand + Quill in right hand
-    hl = joints["joint-l-hand"]
-    hr = joints["joint-r-hand"]
-    ledger = c.make_box("Guild_Ledger", (hl.x, hl.y - 0.03, hl.z + 0.02), (0.16, 0.048, 0.22), m_ledger, rot=(math.radians(20), math.radians(-16), math.radians(18)), bevel=0.008)
-    pages = c.make_box("Ledger_Pages", (hl.x + 0.004, hl.y - 0.032, hl.z + 0.024), (0.146, 0.034, 0.204), m_page, rot=(math.radians(20), math.radians(-16), math.radians(18)), bevel=0.003)
-    spine_g = c.make_box("Ledger_Gold", (hl.x - 0.072, hl.y - 0.018, hl.z + 0.018), (0.020, 0.054, 0.226), m_gold, rot=(math.radians(20), math.radians(-16), math.radians(18)), bevel=0.004)
-    for lo in (ledger, pages, spine_g):
-        c.uv_smart(lo)
-        c.skin_part_to_bone(lo, arm, "Hand_L")
-        objs.append(lo)
+    head_parts = [
+        c.make_sphere("H_Skull", (0, 0.0, 1.01), (0.148, 0.155, 0.138), m_fur, 22, 16),
+        c.make_tube("H_Snout", [(0, -0.09, 0.975), (0, -0.22, 0.962), (0, -0.32, 0.955)], [0.096, 0.064, 0.032], m_fur, sides=16),
+    ]
+    rat_head = c.voxel_fuse(head_parts, "Mordecai_Head", m_fur, voxel_size=0.010, smooth_iters=7, target_faces=2800)
+    add(rat_head, "Head")
+    add(c.make_sphere("Nose", (0, -0.332, 0.960), (0.030, 0.024, 0.022), m_pink, 12, 10), "Head")
 
-    quill = c.make_cyl("Quill", (hr.x, hr.y - 0.05, hr.z + 0.07), 0.006, 0.002, 0.19, m_page, verts=8, rot=(math.radians(-26), math.radians(24), 0))
-    c.skin_part_to_bone(quill, arm, "Hand_R")
-    objs.append(quill)
+    for side, sgn in (("L", 1.0), ("R", -1.0)):
+        add(c.make_cyl(f"Ear_{side}", (sgn * 0.148, 0.042, 1.152), 0.088, 0.088, 0.024, m_fur, verts=20, rot=(math.radians(78), 0, math.radians(-22 * sgn))), "Head")
+        add(c.make_cyl(f"EarIn_{side}", (sgn * 0.148, 0.026, 1.152), 0.062, 0.062, 0.016, m_pink, verts=18, rot=(math.radians(78), 0, math.radians(-22 * sgn))), "Head")
+        add(c.make_sphere(f"Eye_{side}", (sgn * 0.064, -0.142, 1.042), (0.026, 0.020, 0.026), m_eye, 12, 10), "Head")
+        add(c.make_sphere(f"Glint_{side}", (sgn * 0.058, -0.158, 1.050), (0.008, 0.005, 0.008), m_glint, 8, 6), "Head")
+        add(c.make_torus(f"SpecRim_{side}", (sgn * 0.058, -0.188, 1.032), 0.038, 0.006, m_gold, rot=(math.radians(82), 0, 0), major_seg=22, minor_seg=8), "Head")
+        add(c.make_cyl(f"SpecLens_{side}", (sgn * 0.058, -0.188, 1.032), 0.033, 0.033, 0.005, m_lens, verts=18, rot=(math.radians(82), 0, 0)), "Head")
+    add(c.make_box("SpecBridge", (0, -0.192, 1.035), (0.044, 0.009, 0.009), m_gold, bevel=0.002), "Head")
 
-    # Smooth curved pink rat tail
-    tail = c.make_tube(
-        "Mordecai_Tail",
-        [(0, 0.09, pelvis_z - 0.04), (0, 0.25, pelvis_z - 0.14), (0.09, 0.42, pelvis_z - 0.30), (0.20, 0.48, 0.05)],
-        [0.030, 0.022, 0.015, 0.006],
-        m_pink, sides=14,
-    )
-    c.skin_part_to_bone(tail, arm, "Pelvis")
-    objs.append(tail)
+    arm_l = c.make_tube("Arm_L", [(0.19, 0.0, 0.80), (0.24, -0.10, 0.67), (0.20, -0.24, 0.65)], [0.062, 0.052, 0.042], m_fur, sides=14)
+    add(arm_l, "ArmL")
+    add(c.make_sphere("Hand_L", (0.20, -0.26, 0.65), (0.040, 0.042, 0.036), m_pink, 12, 10), "ArmL")
+    add(c.make_box("Guild_Ledger", (0.21, -0.29, 0.72), (0.19, 0.058, 0.25), m_ledger, rot=(math.radians(24), math.radians(-14), math.radians(18)), bevel=0.008), "ArmL", uv="smart")
+    add(c.make_box("Ledger_Pages", (0.215, -0.292, 0.725), (0.172, 0.042, 0.232), m_page, rot=(math.radians(24), math.radians(-14), math.radians(18)), bevel=0.003), "ArmL")
+    add(c.make_box("Ledger_Gold", (0.125, -0.275, 0.715), (0.024, 0.064, 0.255), m_gold, rot=(math.radians(24), math.radians(-14), math.radians(18)), bevel=0.004), "ArmL")
+
+    arm_r = c.make_tube("Arm_R", [(-0.19, 0.0, 0.80), (-0.25, -0.10, 0.69), (-0.20, -0.24, 0.74)], [0.062, 0.052, 0.042], m_fur, sides=14)
+    add(arm_r, "ArmR")
+    add(c.make_sphere("Hand_R", (-0.20, -0.26, 0.75), (0.040, 0.042, 0.036), m_pink, 12, 10), "ArmR")
+    add(c.make_cyl("Quill", (-0.18, -0.29, 0.82), 0.008, 0.002, 0.22, m_page, verts=8, rot=(math.radians(-22), math.radians(26), 0)), "ArmR")
+
+    t1 = c.make_tube("Tail_1", [(0, 0.14, 0.44), (0, 0.28, 0.34), (0.05, 0.40, 0.20)], [0.036, 0.026, 0.018], m_pink, sides=12)
+    add(t1, "Tail1")
+    t2 = c.make_tube("Tail_2", [(0.05, 0.39, 0.20), (0.14, 0.50, 0.10), (0.24, 0.52, 0.03)], [0.018, 0.013, 0.006], m_pink, sides=10)
+    add(t2, "Tail2")
 
     c.add_action_euler(
         arm, "Idle", 32,
         {
-            "Chest": [(0, (4, 0, 0)), (16, (7, 0, 0)), (32, (4, 0, 0))],
-            "Head": [(0, (4, -8, 0)), (16, (-4, 8, 0)), (32, (4, -8, 0))],
-            "UpperArm_L": [(0, (-34, 24, -18)), (16, (-38, 24, -18)), (32, (-34, 24, -18))],
-            "Forearm_L": [(0, (-56, 0, 22)), (32, (-56, 0, 22))],
-            "UpperArm_R": [(0, (-32, -24, 18)), (16, (-38, -24, 18)), (32, (-32, -24, 18))],
-            "Forearm_R": [(0, (-52, 0, -22)), (16, (-62, 0, -18)), (32, (-52, 0, -22))],
+            "Spine": [(0, (0, 0, 0)), (16, (3, 0, 0)), (32, (0, 0, 0))],
+            "Head": [(0, (4, -6, 0)), (16, (-4, 8, 0)), (32, (4, -6, 0))],
+            "ArmR": [(0, (0, 0, 0)), (16, (-10, 0, 6)), (32, (0, 0, 0))],
+            "Tail1": [(0, (0, 0, -10)), (16, (0, 0, 10)), (32, (0, 0, -10))],
         },
     )
 

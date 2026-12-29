@@ -1468,6 +1468,9 @@ export class GameSimulation {
       if (!this.hitsWall(this.player.x, ny, this.player.radius)) {
         this.player.y = Math.max(18, Math.min(this.graph.height - 18, ny));
       }
+      if (this.player.attackAnim <= 0) {
+        this.player.facingAngle = Math.atan2(my, mx);
+      }
     }
 
     // Check Multi-Room Doorway Transitions!

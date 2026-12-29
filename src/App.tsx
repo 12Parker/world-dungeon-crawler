@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { addDoc, collection, limit, onSnapshot, query, serverTimestamp, where } from 'firebase/firestore';
 import { soundEngine } from './audio/SoundEngine';
+import { voiceSynth } from './audio/VoiceSynth';
 import { CookbookModal } from './components/CookbookModal';
 import { Floor3ClassModal } from './components/Floor3ClassModal';
 import { MinimapHUD } from './components/MinimapHUD';
@@ -225,6 +226,22 @@ export default function App() {
     }
   };
 
+  // Phase 3 audio: speak each new dialogue line with the speaker's voice blips,
+  // and swap the ambient bed whenever the floor changes.
+  const dialogueHead = snap?.dialogues[0];
+  useEffect(() => {
+    if (!started || !dialogueHead) return;
+    voiceSynth.speak(dialogueHead.speaker, dialogueHead.text);
+  }, [started, dialogueHead?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const floorForAmbient = snap?.floor;
+  useEffect(() => {
+    if (!started || !floorForAmbient) return;
+    voiceSynth.playAmbient(floorForAmbient);
+  }, [started, floorForAmbient]);
+
+  useEffect(() => () => voiceSynth.stopAmbient(), []);
+
   if (!started || !snap) {
     return <TitlePrologue onStartFloor={startOnFloor} />;
   }
@@ -308,6 +325,8 @@ export default function App() {
             className="btn-ghost"
             onClick={() => {
               soundEngine.muted = !muted;
+              voiceSynth.setMuted(!muted);
+              if (muted && snap) voiceSynth.playAmbient(snap.floor);
               setMuted(!muted);
             }}
           >

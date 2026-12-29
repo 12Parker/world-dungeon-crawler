@@ -1,5 +1,8 @@
 import { SystemAIDirector } from '../ai/SystemAIDirector';
 import { soundEngine } from '../audio/SoundEngine';
+import { drawCarl, drawElle, drawEnemy, drawKatia, drawMongo } from '../graphics/CharacterRig';
+import { LightingEngine, type PointLight } from '../graphics/LightingEngine';
+import { TileRenderer } from '../graphics/TileRenderer';
 import { FLOOR_INTRO_DIALOGUES, FLOOR_OBJECTIVES } from '../story/StorylineData';
 import type {
   AchievementAlert,
@@ -217,6 +220,15 @@ export class GameSimulation {
   private scanTimer = 0;
   private onStateSync: () => void;
 
+  // Phase 3 presentation layer
+  private tiles = new TileRenderer();
+  private fx = new LightingEngine();
+  private animTime = 0;
+  private mongoFacing = 0;
+  private lastPlayerPos = { x: 0, y: 0 };
+  private playerMoving = false;
+  private playerHurtFlash = 0;
+
   constructor(onStateSync: () => void) {
     this.onStateSync = onStateSync;
     this.loadFloor(1, true);
@@ -287,6 +299,7 @@ export class GameSimulation {
     this.collapseSeconds = FLOOR_OBJECTIVES[floor].collapseSecondsTotal;
 
     this.rooms.clear();
+    this.tiles.clear();
     for (const bp of this.graph.rooms) {
       this.rooms.set(bp.id, {
         blueprint: bp,
@@ -368,6 +381,7 @@ export class GameSimulation {
     this.liveBombs = [];
     this.projectiles = [];
     this.blastRings = [];
+    this.fx.resetRoom();
     this.doorCooldown = 0.55;
   }
 
@@ -483,6 +497,7 @@ export class GameSimulation {
     if (this.stompCd > 0 || this.gameOverReason || this.victoryComplete || this.pendingOdetteNextFloor) return;
     this.stompCd = 1.05;
     this.player.stompAnim = 0.35;
+    this.fx.spawnStomp(this.player.x, this.player.y);
     this.screenShake = 6;
     soundEngine.playStomp();
 
@@ -881,8 +896,10 @@ export class GameSimulation {
 
     enemy.hp -= finalDmg;
     enemy.hitFlash = 0.14;
+    this.fx.spawnHit(enemy.x, enemy.y, source === 'bomb' ? '#fb923c' : '#f8fafc');
     if (this.stats.selectedRace === 'Frost-Touched Elemental' && (source === 'donut' || source === 'ally')) {
       enemy.chillTimer = 2.5;
+      this.fx.spawnFrost(enemy.x, enemy.y);
     }
 
     this.floatingTexts.push({
@@ -963,6 +980,7 @@ export class GameSimulation {
     }
 
     if (enemy.hp <= 0) {
+      this.fx.spawnDeath(enemy.x, enemy.y, enemy.color, !!(enemy.isBoss || enemy.isMiniBoss));
       this.enemies = this.enemies.filter((e) => e.id !== enemy.id);
       this.ai.telemetry.totalKills++;
       if (source === 'stomp') this.ai.telemetry.stompKills++;
@@ -1050,6 +1068,16 @@ export class GameSimulation {
     this.player.stompAnim = Math.max(0, this.player.stompAnim - rawDt);
     this.screenShake = Math.max(0, this.screenShake - rawDt * 18);
     this.trainTrackScroll = (this.trainTrackScroll + dt * 520) % 80;
+    this.animTime += dt;
+    this.playerHurtFlash = Math.max(0, this.playerHurtFlash - rawDt);
+    this.fx.update(dt);
+    const pdx = this.player.x - this.lastPlayerPos.x;
+    const pdy = this.player.y - this.lastPlayerPos.y;
+    this.playerMoving = Math.hypot(pdx, pdy) > 0.05;
+    this.lastPlayerPos = { x: this.player.x, y: this.player.y };
+    const mdx = this.player.x - this.mongo.x;
+    const mdy = this.player.y - this.mongo.y;
+    if (Math.hypot(mdx, mdy) > 2) this.mongoFacing = Math.atan2(mdy, mdx);
 
     this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + dt * (this.isInSafeRoom() ? 24 : 7.5));
     if (this.isInSafeRoom()) {
@@ -1402,6 +1430,7 @@ export class GameSimulation {
     const gearDef = this.equippedGear.reduce((s, g) => s + (g.defBonus ?? 0), 0);
     const dmgReduction = Math.min(0.65, gearDef * 0.02);
     this.stats.hp -= rawAmount * (1 - dmgReduction);
+    this.playerHurtFlash = 0.12;
     if (this.stats.hp <= 0) {
       this.stats.hp = 0;
       this.gameOverReason = `KILLED IN ACTION BY ${killerName.toUpperCase()}! Galactic viewers clipped your demise.`;
@@ -1413,6 +1442,7 @@ export class GameSimulation {
   private detonateBlast(x: number, y: number, radius: number, damage: number, isDoomsday: boolean): void {
     soundEngine.playExplosion(isDoomsday);
     this.screenShake = isDoomsday ? 18 : 10;
+    this.fx.spawnExplosion(x, y, radius, isDoomsday);
     this.blastRings.push({
       x,
       y,
@@ -1535,52 +1565,10 @@ export class GameSimulation {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
-    // 1. Background
-    if (theme === 'cinderblock' || theme === 'borough_mlm') {
-      ctx.fillStyle = theme === 'cinderblock' ? '#14181f' : '#161b22';
-      ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += 64) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += 64) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-    } else if (theme === 'overworld_sky') {
-      ctx.fillStyle = '#101923';
-      ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-      for (let i = 0; i < 28; i++) {
-        ctx.beginPath();
-        ctx.arc((i * 137) % width, (i * 89) % height, (i % 3) + 1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (theme === 'iron_tangle_train') {
-      ctx.fillStyle = '#090c10';
-      ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 4;
-      for (let x = -this.trainTrackScroll; x < width; x += 80) {
-        ctx.beginPath();
-        ctx.moveTo(x, 18);
-        ctx.lineTo(x, 78);
-        ctx.moveTo(x, height - 78);
-        ctx.lineTo(x, height - 18);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#1b2028';
-      ctx.strokeStyle = '#eab308';
-      ctx.lineWidth = 3;
-      ctx.fillRect(24, 84, width - 48, height - 168);
-      ctx.strokeRect(24, 84, width - 48, height - 168);
-    }
+    // 1. Background — procedural per-floor tileset + ground decals
+    this.tiles.drawFloor(ctx, bp, width, height, this.animTime, this.player.x, this.player.y, this.trainTrackScroll);
+    this.fx.drawDecals(ctx);
+    void theme;
 
     // Room Label Watermark
     ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
@@ -1701,146 +1689,85 @@ export class GameSimulation {
     }
 
     // 7. Walls & Subway Poles
-    for (const w of bp.walls) {
-      if (w.kind === 'train_pole') {
-        ctx.beginPath();
-        ctx.arc(w.x + w.w / 2, w.y + w.h / 2, w.w / 2, 0, Math.PI * 2);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fill();
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = w.kind === 'moonshine_vat' ? '#3b2f26' : '#28303d';
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2;
-        ctx.fillRect(w.x, w.y, w.w, w.h);
-        ctx.strokeRect(w.x, w.y, w.w, w.h);
-      }
-    }
+    for (const w of bp.walls) this.tiles.drawWall(ctx, w, theme, this.animTime);
 
     // 8. Barrels & Junk
-    for (const br of this.currentRoom.barrels) {
-      ctx.beginPath();
-      ctx.arc(br.x, br.y, 14, 0, Math.PI * 2);
-      ctx.fillStyle = '#b91c1c';
-      ctx.fill();
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('TNT', br.x, br.y + 3);
-      ctx.textAlign = 'left';
-    }
+    for (const br of this.currentRoom.barrels) this.tiles.drawBarrel(ctx, br.x, br.y, this.animTime);
 
     for (const j of this.currentRoom.junk) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(j.x - 5, j.y - 5, 10, 10);
+      const glint = 0.5 + 0.5 * Math.sin(this.animTime * 4 + j.x);
+      ctx.save();
+      ctx.translate(j.x, j.y);
+      ctx.rotate(0.3);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-6, -4, 12, 8);
+      ctx.fillStyle = `rgba(248, 250, 252, ${0.3 + glint * 0.6})`;
+      ctx.fillRect(-4, -3, 3, 2);
+      ctx.restore();
       ctx.fillStyle = 'rgba(226,232,240,0.7)';
       ctx.font = '10px monospace';
-      ctx.fillText(j.name, j.x + 9, j.y + 3);
+      ctx.fillText(j.name, j.x + 10, j.y + 3);
     }
 
-    // 9. Katia & Elle Companions
+    // 9. Companions — Katia (stance silhouettes) & Elle (ice shards)
+    ctx.textAlign = 'center';
     if (this.katia.active) {
-      ctx.beginPath();
-      ctx.arc(this.katia.x, this.katia.y, 14, 0, Math.PI * 2);
-      ctx.fillStyle = this.katia.stance === 'SHIELD' ? '#38bdf8' : this.katia.stance === 'RAM' ? '#f59e0b' : '#94a3b8';
-      ctx.fill();
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      drawKatia(ctx, this.katia.x, this.katia.y, this.animTime, this.katia.stance);
       ctx.fillStyle = '#f8fafc';
       ctx.font = 'bold 10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`KATIA [${this.katia.stance}]`, this.katia.x, this.katia.y - 18);
-      ctx.textAlign = 'left';
+      ctx.fillText(`KATIA [${this.katia.stance}]`, this.katia.x, this.katia.y - 24);
     }
-
     if (this.elle.active) {
-      ctx.beginPath();
-      ctx.arc(this.elle.x, this.elle.y, 13, 0, Math.PI * 2);
-      ctx.fillStyle = '#67e8f9';
-      ctx.fill();
+      drawElle(ctx, this.elle.x, this.elle.y, this.animTime);
       ctx.fillStyle = '#e0f2fe';
       ctx.font = 'bold 10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('ELLE', this.elle.x, this.elle.y - 17);
-      ctx.textAlign = 'left';
+      ctx.fillText('ELLE', this.elle.x, this.elle.y - 24);
     }
 
     // 10. Mongo
-    ctx.beginPath();
-    ctx.arc(this.mongo.x, this.mongo.y, 11, 0, Math.PI * 2);
-    ctx.fillStyle = '#14b8a6';
-    ctx.fill();
-    ctx.strokeStyle = '#f43f5e';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.fillStyle = '#99f6e4';
-    ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('MONGO', this.mongo.x, this.mongo.y - 15);
+    drawMongo(ctx, this.mongo.x, this.mongo.y, this.animTime, this.mongoFacing, this.mongo.pounceCd > 1.2);
 
-    // 11. Carl & Donut
-    if (this.player.stompAnim > 0) {
-      ctx.beginPath();
-      ctx.arc(this.player.x, this.player.y, 36, 0, Math.PI * 2);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.arc(this.player.x, this.player.y, this.player.radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#27272a';
-    ctx.fill();
-    ctx.strokeStyle = this.stats.bootsEquipped ? '#64748b' : '#ef4444';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
+    // 11. Carl (paper-doll gear) & Donut on his shoulder
+    const gearSlots = new Set(this.equippedGear.map((g) => g.slot));
+    drawCarl(ctx, {
+      x: this.player.x,
+      y: this.player.y,
+      facing: this.player.facingAngle,
+      t: this.animTime,
+      moving: this.playerMoving,
+      attackAnim: this.player.attackAnim,
+      stompAnim: this.player.stompAnim,
+      boots: this.stats.bootsEquipped,
+      jacket: gearSlots.has('jacket'),
+      gauntlets: gearSlots.has('hands'),
+      kneepads: gearSlots.has('knees'),
+      conductorHat: this.stats.conductorHatEquipped,
+      tiara: true,
+      hurtFlash: this.playerHurtFlash,
+    });
     if (this.player.attackAnim > 0) {
       ctx.beginPath();
       ctx.arc(this.player.x, this.player.y, 38, this.player.facingAngle - 0.65, this.player.facingAngle + 0.65);
-      ctx.strokeStyle = '#f8fafc';
+      ctx.strokeStyle = `rgba(248, 250, 252, ${Math.min(1, this.player.attackAnim * 6)})`;
       ctx.lineWidth = 4;
       ctx.stroke();
     }
-
-    const dx = this.player.x + 11;
-    const dy = this.player.y - 12;
-    ctx.beginPath();
-    ctx.arc(dx, dy, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#d97706';
-    ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(dx - 4, dy - 12, 8, 3);
-
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('CARL & DONUT', this.player.x, this.player.y + 30);
+    ctx.fillText('CARL & DONUT', this.player.x, this.player.y + 36);
 
-    // 12. Enemies
+    // 12. Enemies — unique silhouettes per monster kind + boss set-pieces
     for (const e of this.enemies) {
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
-      ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.color;
-      ctx.fill();
-      ctx.strokeStyle = e.phase2Triggered ? '#ef4444' : e.isBoss || e.isMiniBoss ? '#f59e0b' : '#0f172a';
-      ctx.lineWidth = e.isBoss || e.isMiniBoss || e.isRageElemental ? 3.5 : 2;
-      ctx.stroke();
-
+      drawEnemy(ctx, e, this.animTime);
       const bw = Math.max(36, e.radius * 2);
+      const barY = e.y - e.radius - (e.isBoss ? 22 : 14);
       ctx.fillStyle = 'rgba(15,23,42,0.85)';
-      ctx.fillRect(e.x - bw / 2, e.y - e.radius - 14, bw, 6);
+      ctx.fillRect(e.x - bw / 2, barY, bw, 6);
       ctx.fillStyle = e.phase2Triggered || e.isRageElemental ? '#ef4444' : e.isBoss || e.isMiniBoss ? '#f59e0b' : '#22c55e';
-      ctx.fillRect(e.x - bw / 2, e.y - e.radius - 14, bw * Math.max(0, e.hp / e.maxHp), 6);
-
+      ctx.fillRect(e.x - bw / 2, barY, bw * Math.max(0, e.hp / e.maxHp), 6);
       ctx.fillStyle = '#e2e8f0';
       ctx.font = e.isBoss || e.isMiniBoss || e.isRageElemental ? 'bold 11px sans-serif' : '10px sans-serif';
-      ctx.fillText(e.name, e.x, e.y - e.radius - 19);
+      ctx.fillText(e.name, e.x, barY - 5);
     }
 
     // 13. Live Bombs
@@ -1868,9 +1795,14 @@ export class GameSimulation {
 
     // 14. Projectiles & Rings
     for (const p of this.projectiles) {
+      if (p.homing && !this.reflexActive) this.fx.spawnMissileTrail(p.x, p.y);
       ctx.beginPath();
       ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
     }
 
@@ -1884,6 +1816,13 @@ export class GameSimulation {
       ctx.globalAlpha = 1;
     }
 
+    this.fx.drawParticles(ctx);
+
+    // 15. Lighting pass — darkness mask with point lights
+    this.fx.drawLighting(ctx, width, height, this.ambientDarkness(), this.collectLights());
+
+    // 16. Text overlays stay readable above the darkness
+    ctx.textAlign = 'center';
     for (const ft of this.floatingTexts) {
       ctx.fillStyle = ft.color;
       ctx.globalAlpha = Math.min(1, ft.life * 1.3);
@@ -1893,14 +1832,47 @@ export class GameSimulation {
     }
     ctx.textAlign = 'left';
 
-    if (this.reflexActive) {
-      ctx.fillStyle = 'rgba(14, 116, 144, 0.12)';
-      ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(2, 2, width - 4, height - 4);
-    }
+    if (this.reflexActive) this.fx.drawReflexOverlay(ctx, width, height, performance.now() / 1000);
 
     ctx.restore();
+  }
+
+  private ambientDarkness(): number {
+    const base: Record<FloorNumber, number> = { 1: 0.5, 2: 0.32, 3: 0.18, 4: 0.38 };
+    return base[this.floor] ?? 0.3;
+  }
+
+  private collectLights(): PointLight[] {
+    const lights: PointLight[] = [
+      { x: this.player.x, y: this.player.y, radius: 250, color: '253,230,138', intensity: 1 },
+      { x: this.mongo.x, y: this.mongo.y, radius: 70, color: '45,212,191', intensity: 0.4 },
+    ];
+    const bp = this.currentRoom.blueprint;
+    if (this.katia.active) lights.push({ x: this.katia.x, y: this.katia.y, radius: 90, color: '56,189,248', intensity: 0.5 });
+    if (this.elle.active) lights.push({ x: this.elle.x, y: this.elle.y, radius: 120, color: '103,232,249', intensity: 0.7 });
+    if (bp.safeRoom) {
+      const sr = bp.safeRoom;
+      lights.push({ x: sr.x + sr.w / 2, y: sr.y + sr.h / 2, radius: Math.max(sr.w, sr.h), color: '52,211,153', intensity: 0.8 });
+    }
+    if (bp.stairwell) {
+      const open = this.isStairwellUnlocked();
+      lights.push({ x: bp.stairwell.x, y: bp.stairwell.y, radius: open ? 170 : 90, color: open ? '245,158,11' : '100,116,139', intensity: open ? 0.9 : 0.4 });
+    }
+    if (bp.employeePortal) {
+      lights.push({ x: bp.employeePortal.x, y: bp.employeePortal.y, radius: 140, color: '34,211,238', intensity: 0.7 + 0.2 * Math.sin(this.animTime * 3) });
+    }
+    for (const pad of this.getDoorPads()) {
+      lights.push({ x: pad.x + pad.w / 2, y: pad.y + pad.h / 2, radius: 80, color: '34,211,238', intensity: 0.45 });
+    }
+    for (const b of this.liveBombs) {
+      const urgency = 1 - b.fuseMs / Math.max(1, b.maxFuseMs);
+      lights.push({ x: b.x, y: b.y, radius: b.isDoomsday ? 200 : 70 + urgency * 60, color: b.isDoomsday ? '34,211,238' : '239,68,68', intensity: 0.6 + 0.4 * Math.abs(Math.sin(this.animTime * (6 + urgency * 20))) });
+    }
+    for (const p of this.projectiles) lights.push({ x: p.x, y: p.y, radius: 46, color: '240,171,252', intensity: 0.6 });
+    for (const e of this.enemies) {
+      if (e.isBoss || e.isRageElemental) lights.push({ x: e.x, y: e.y, radius: e.radius * 3, color: e.isRageElemental ? '220,38,38' : '251,191,36', intensity: 0.45 });
+      if (e.kind === 'shock_chomper') lights.push({ x: e.x, y: e.y, radius: 60, color: '253,224,71', intensity: 0.5 });
+    }
+    return lights;
   }
 }

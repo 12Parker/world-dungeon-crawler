@@ -3,27 +3,39 @@ rules_version = '2';
 // Assumed Data Model:
 // 1. Collection cookbook_notes (ID: auto) -> fields:
 //    ownerId: string (required, immutable, size 1..128),
-//    authorCrawler: string (required, size 1..80),
+//    authorCrawler: string (required, size 1..100),
 //    edition: string (required, size 1..60),
 //    title: string (required, size 1..120),
 //    body: string (required, size 1..1200),
 //    isPublic: bool (required),
-//    createdAt: timestamp (required, immutable)
+//    upvotedBy: list<string> (optional, unique UIDs, size <= 500),
+//    createdAt: timestamp (required, immutable, == request.time on create)
 // 2. Collection crawler_runs (ID: auto) -> fields:
 //    ownerId: string (required, immutable, size 1..128),
 //    crawlerName: string (required, size 1..80),
-//    floorReached: number (required, int 1..4),
+//    floorReached: int (required, 1..4),
 //    dominantArchetype: string (required, size 1..60),
-//    peakViewers: number (required, >= 0 && <= 1000000000),
+//    peakViewers: int (required, 0..1000000000),
 //    victory: bool (required),
 //    isPublic: bool (required),
-//    createdAt: timestamp (required, immutable)
+//    createdAt: timestamp (required, immutable, == request.time on create)
+// 3. Collection crawler_saves (ID: userId == request.auth.uid) -> fields:
+//    ownerId: string (required, immutable, == request.auth.uid, size 1..128),
+//    floor: int (required, 1..4),
+//    label: string (required, size 1..100),
+//    payloadJson: string (required, size 2..65000),
+//    heirloomUnlocked: bool (required),
+//    createdAt: timestamp (required, immutable, == request.time on create),
+//    updatedAt: timestamp (required, == request.time on create & update)
 //
 // Access Matrix:
-// - cookbook_notes: get/list -> authenticated user if resource.data.isPublic == true || resource.data.ownerId == request.auth.uid;
-//   create -> authenticated user (ownerId == request.auth.uid); update -> owner (immutable ownerId, createdAt); delete -> owner
-// - crawler_runs: get/list -> authenticated user if resource.data.isPublic == true || resource.data.ownerId == request.auth.uid;
-//   create -> authenticated user (ownerId == request.auth.uid); update -> owner (immutable ownerId, createdAt); delete -> owner
+// - cookbook_notes: get/list -> authenticated if isPublic == true || ownerId == uid;
+//   create -> authenticated (ownerId == uid, createdAt == request.time, upvotedBy empty if set);
+//   update -> owner edits content (immutable ownerId/createdAt/upvotedBy) OR any authenticated user toggles strictly their own UID in upvotedBy on a public note;
+//   delete -> owner
+// - crawler_runs: get/list -> authenticated if isPublic == true || ownerId == uid;
+//   create -> authenticated (ownerId == uid, createdAt == request.time); update -> owner (immutable ownerId/createdAt); delete -> owner
+// - crawler_saves/{userId}: strict owner-only (request.auth.uid == userId) for get/create/update/delete; list denied to prevent cross-user scanning.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -45,14 +57,36 @@ service cloud.firestore {
 
     function isValidCookbookNote(data) {
       return hasRequiredFields(['ownerId', 'authorCrawler', 'edition', 'title', 'body', 'isPublic', 'createdAt'])
-        && hasOnlyAllowedFields(['ownerId', 'authorCrawler', 'edition', 'title', 'body', 'isPublic', 'createdAt'])
+        && hasOnlyAllowedFields(['ownerId', 'authorCrawler', 'edition', 'title', 'body', 'isPublic', 'upvotedBy', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
-        && data.authorCrawler is string && data.authorCrawler.size() >= 1 && data.authorCrawler.size() <= 80
+        && data.authorCrawler is string && data.authorCrawler.size() >= 1 && data.authorCrawler.size() <= 100
         && data.edition is string && data.edition.size() >= 1 && data.edition.size() <= 60
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 1200
         && data.isPublic is bool
+        && (!('upvotedBy' in data) || (data.upvotedBy is list && data.upvotedBy.size() <= 500 && data.upvotedBy.size() == data.upvotedBy.toSet().size()))
         && data.createdAt is timestamp;
+    }
+
+    function isValidUpvoteToggle(nextData, prevData) {
+      let prev = ('upvotedBy' in prevData) ? prevData.upvotedBy : [];
+      let next = nextData.upvotedBy;
+      let prevSet = prev.toSet();
+      let nextSet = next.toSet();
+      return next is list
+        && next.size() <= 500
+        && next.size() == nextSet.size()
+        && (
+          (!(request.auth.uid in prevSet)
+            && (request.auth.uid in nextSet)
+            && nextSet.difference(prevSet).hasOnly([request.auth.uid])
+            && prevSet.difference(nextSet).size() == 0)
+          ||
+          ((request.auth.uid in prevSet)
+            && !(request.auth.uid in nextSet)
+            && prevSet.difference(nextSet).hasOnly([request.auth.uid])
+            && nextSet.difference(prevSet).size() == 0)
+        );
     }
 
     function isValidCrawlerRun(data) {
@@ -62,10 +96,22 @@ service cloud.firestore {
         && data.crawlerName is string && data.crawlerName.size() >= 1 && data.crawlerName.size() <= 80
         && data.floorReached is int && data.floorReached >= 1 && data.floorReached <= 4
         && data.dominantArchetype is string && data.dominantArchetype.size() >= 1 && data.dominantArchetype.size() <= 60
-        && data.peakViewers is number && data.peakViewers >= 0 && data.peakViewers <= 1000000000
+        && data.peakViewers is int && data.peakViewers >= 0 && data.peakViewers <= 1000000000
         && data.victory is bool
         && data.isPublic is bool
         && data.createdAt is timestamp;
+    }
+
+    function isValidCrawlerSave(data) {
+      return hasRequiredFields(['ownerId', 'floor', 'label', 'payloadJson', 'heirloomUnlocked', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'floor', 'label', 'payloadJson', 'heirloomUnlocked', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.floor is int && data.floor >= 1 && data.floor <= 4
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 65000
+        && data.heirloomUnlocked is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     match /cookbook_notes/{noteId} {
@@ -73,11 +119,19 @@ service cloud.firestore {
         && (resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
       allow create: if isAuthenticated()
         && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && (!('upvotedBy' in request.resource.data) || request.resource.data.upvotedBy.size() == 0)
         && isValidCookbookNote(request.resource.data);
       allow update: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid
-        && isValidCookbookNote(request.resource.data)
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+        && (
+          (resource.data.ownerId == request.auth.uid
+            && isValidCookbookNote(request.resource.data)
+            && areImmutableFieldsUnchanged(['ownerId', 'createdAt', 'upvotedBy']))
+          ||
+          (resource.data.isPublic == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['upvotedBy'])
+            && isValidUpvoteToggle(request.resource.data, resource.data))
+        );
       allow delete: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid;
     }
@@ -87,12 +141,33 @@ service cloud.firestore {
         && (resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
       allow create: if isAuthenticated()
         && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
         && isValidCrawlerRun(request.resource.data);
       allow update: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid
         && isValidCrawlerRun(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
       allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /crawler_saves/{userId} {
+      allow get: if isAuthenticated() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && request.auth.uid == userId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && isValidCrawlerSave(request.resource.data);
+      allow update: if isAuthenticated()
+        && request.auth.uid == userId
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidCrawlerSave(request.resource.data);
+      allow delete: if isAuthenticated()
+        && request.auth.uid == userId
         && resource.data.ownerId == request.auth.uid;
     }
   }

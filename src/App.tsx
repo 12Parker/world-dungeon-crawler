@@ -1,17 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { addDoc, collection, limit, onSnapshot, query, serverTimestamp, where } from 'firebase/firestore';
 import { soundEngine } from './audio/SoundEngine';
 import { voiceSynth } from './audio/VoiceSynth';
-import { CookbookModal } from './components/CookbookModal';
-import { Floor3ClassModal } from './components/Floor3ClassModal';
-import { InventorySkillsModal } from './components/InventorySkillsModal';
 import { MinimapHUD } from './components/MinimapHUD';
-import { OdetteTalkShowModal } from './components/OdetteTalkShowModal';
 import { PortraitAvatar } from './components/PortraitAvatar';
-import { SafeRoomModal } from './components/SafeRoomModal';
 import { TitlePrologue } from './components/TitlePrologue';
-import { TransitBoardModal } from './components/TransitBoardModal';
+import { TouchControlsOverlay } from './components/TouchControlsOverlay';
+import { GamepadController } from './input/GamepadController';
+import {
+  loadCampaignFromCloud,
+  recordHeirloomOnRunEnd,
+  saveCampaignToCloud,
+} from './systems/CloudSaveService';
+
+const CookbookModal = lazy(() => import('./components/CookbookModal').then((m) => ({ default: m.CookbookModal })));
+const Floor3ClassModal = lazy(() => import('./components/Floor3ClassModal').then((m) => ({ default: m.Floor3ClassModal })));
+const InventorySkillsModal = lazy(() => import('./components/InventorySkillsModal').then((m) => ({ default: m.InventorySkillsModal })));
+const OdetteTalkShowModal = lazy(() => import('./components/OdetteTalkShowModal').then((m) => ({ default: m.OdetteTalkShowModal })));
+const SafeRoomModal = lazy(() => import('./components/SafeRoomModal').then((m) => ({ default: m.SafeRoomModal })));
+const TransitBoardModal = lazy(() => import('./components/TransitBoardModal').then((m) => ({ default: m.TransitBoardModal })));
 import { GameSimulation, type UIStateSnapshot } from './engine/GameSimulation';
 import {
   auth,
@@ -39,6 +47,12 @@ export default function App() {
   const [cookbookOpen, setCookbookOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
   const [transitOpen, setTransitOpen] = useState(false);
+  const [touchMode, setTouchMode] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches,
+  );
+  const [cloudStatus, setCloudStatus] = useState<string | null>(null);
+  const gamepadRef = useRef<GamepadController | null>(null);
+  if (!gamepadRef.current) gamepadRef.current = new GamepadController();
   const [muted, setMuted] = useState(false);
   const [activeToastId, setActiveToastId] = useState<string | null>(null);
 
@@ -105,6 +119,12 @@ export default function App() {
     };
   }, []);
 
+  const runEnded = Boolean(snap?.gameOverReason || snap?.victoryComplete);
+  const runEndedCookbook = Boolean(snap?.stats.cookbookUnlocked);
+  useEffect(() => {
+    if (runEnded) recordHeirloomOnRunEnd(runEndedCookbook);
+  }, [runEnded, runEndedCookbook]);
+
   const newestAchId = snap?.achievements[0]?.id ?? null;
   useEffect(() => {
     if (!newestAchId) return;
@@ -127,6 +147,21 @@ export default function App() {
       const sim = simRef.current!;
 
       if (!safeRoomOpen && !cookbookOpen && !bagOpen && !transitOpen) {
+        gamepadRef.current?.poll({
+          onMove: (mx, my) => sim.setGamepadMove(mx, my),
+          onPunch: () => sim.triggerGauntletAttack(),
+          onStomp: () => sim.triggerBarefootStomp(),
+          onMissiles: () => sim.triggerDonutMissiles(),
+          onStasisCapture: () => sim.captureNearestBombToStasis(),
+          onThrowStasis: () => sim.throwStasisBomb(),
+          onLightBomb: () => sim.lightDynamite(),
+          onReflexChange: (active) => sim.toggleReflex(active),
+          onToggleBag: () => setBagOpen((v) => !v),
+          onToggleSafeRoom: () => {
+            if (sim.isInSafeRoom()) setSafeRoomOpen((v) => !v);
+          },
+          onAssist: () => sim.triggerAllyAssist(),
+        });
         sim.update(dt);
       }
 
@@ -206,6 +241,39 @@ export default function App() {
     setRunSaveError(null);
     setSnap(sim.getSnapshot());
     setStarted(true);
+  };
+
+  const handleCloudSave = async () => {
+    setCloudStatus('Saving...');
+    try {
+      const activeUser = await ensureGoogleSignedIn();
+      if (!activeUser || !simRef.current) return;
+      await saveCampaignToCloud(activeUser.uid, simRef.current.exportCloudSave());
+      setCloudStatus('Saved ✓');
+      setTimeout(() => setCloudStatus(null), 2800);
+    } catch {
+      setCloudStatus('Sign in in tab');
+      setTimeout(() => setCloudStatus(null), 3200);
+    }
+  };
+
+  const handleCloudLoad = async () => {
+    setCloudStatus('Loading...');
+    try {
+      const activeUser = await ensureGoogleSignedIn();
+      if (!activeUser || !simRef.current) return;
+      const loaded = await loadCampaignFromCloud(activeUser.uid);
+      if (!loaded) {
+        setCloudStatus('No save yet');
+      } else {
+        simRef.current.applyCloudSave(loaded.payload);
+        setCloudStatus(`Loaded F${loaded.payload.floor}`);
+      }
+      setTimeout(() => setCloudStatus(null), 2800);
+    } catch {
+      setCloudStatus('Sign in in tab');
+      setTimeout(() => setCloudStatus(null), 3200);
+    }
   };
 
   const handleSaveRunRecord = async () => {
@@ -355,6 +423,16 @@ export default function App() {
             </button>
           )}
 
+          <button id="btn-cloud-save" className="btn-ghost" onClick={handleCloudSave}>
+            {cloudStatus || 'Save Cloud'}
+          </button>
+          <button id="btn-cloud-load" className="btn-ghost" onClick={handleCloudLoad}>
+            Load
+          </button>
+          <button id="btn-toggle-touch" className="btn-ghost" onClick={() => setTouchMode((v) => !v)}>
+            {touchMode ? 'Touch: On' : 'Touch'}
+          </button>
+
           <button
             id="btn-toggle-mute"
             className="btn-ghost"
@@ -369,6 +447,30 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {hallRecords.length > 0 && (
+        <div
+          style={{
+            background: 'rgba(15, 23, 42, 0.9)',
+            borderBottom: '1px solid var(--line-subtle)',
+            padding: '4px 16px',
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.69rem',
+            color: 'var(--accent-cyan)',
+            display: 'flex',
+            gap: 18,
+            overflowX: 'auto',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <strong style={{ color: 'var(--accent-amber)' }}>LIVE GALACTIC TICKER:</strong>
+          {hallRecords.slice(0, 5).map((r) => (
+            <span key={r.id}>
+              {r.crawlerName} reached F{r.floorReached} ({r.peakViewers.toLocaleString()} views{r.victory ? ' ★' : ''})
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="main-stage">
         <div className="viewport-column">
@@ -660,6 +762,8 @@ export default function App() {
             )}
           </div>
 
+          {touchMode && <TouchControlsOverlay sim={sim} reflexActive={snap.reflexActive} />}
+
           {currentDialogue && (
             <div className="dialogue-bar">
               <PortraitAvatar id={currentDialogue.portrait} />
@@ -938,6 +1042,7 @@ export default function App() {
         </aside>
       </div>
 
+      <Suspense fallback={null}>
       {safeRoomOpen && (
         <SafeRoomModal
           snap={snap}
@@ -993,6 +1098,7 @@ export default function App() {
       {cookbookOpen && (
         <CookbookModal showrunnerScanning={snap.showrunnerScanning} onClose={() => setCookbookOpen(false)} />
       )}
+      </Suspense>
     </div>
   );
 }

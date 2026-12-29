@@ -14,6 +14,7 @@ import {
   SAPPER_RECIPES,
   SHOP_ITEMS,
 } from '../systems/CraftingAndMerchants';
+import { consumeMemorialBoxLocal, loadHeirloomLocal, type CloudSavePayload } from '../systems/CloudSaveService';
 import { InventorySystem } from '../systems/InventorySystem';
 import { SkillTreeSystem } from '../systems/SkillTreeSystem';
 import type {
@@ -203,6 +204,7 @@ export class GameSimulation {
   public deductionSolved = false;
   public floorHighlight: FloorHighlightReel | null = null;
   private ceilingDebrisTimer = 0;
+  private gamepadMove = { x: 0, y: 0 };
   public floor: FloorNumber = 1;
   public graph: FloorGraphBlueprint = generateFloorGraph(1, false);
   public rooms = new Map<string, RuntimeRoomState>();
@@ -363,6 +365,14 @@ export class GameSimulation {
       this.lootBoxes = [
         this.ai.mintAdaptiveBox('Bronze', 'Awakened Pet Welcome Bonus', 'ROYAL_SHOWRUNNER'),
       ];
+      const heirloom = loadHeirloomLocal();
+      if (heirloom.cookbookInherited) {
+        this.stats.cookbookUnlocked = true;
+      }
+      if (heirloom.memorialBoxReady) {
+        this.lootBoxes.unshift(this.ai.mintAdaptiveBox('Silver', 'Heirloom Memorial Box (Past Crawler)', 'STASIS_SABOTEUR'));
+        consumeMemorialBoxLocal();
+      }
       this.equippedGear = [];
       this.achievements = [];
       this.viewers = 12400;
@@ -1439,6 +1449,7 @@ export class GameSimulation {
     if (this.keys.has('keys') || this.keys.has('arrowdown')) my += 1;
     if (this.keys.has('keya') || this.keys.has('arrowleft')) mx -= 1;
     if (this.keys.has('keyd') || this.keys.has('arrowright')) mx += 1;
+    if (mx === 0 && my === 0) { mx = this.gamepadMove.x; my = this.gamepadMove.y; }
 
     if (mx !== 0 || my !== 0) {
       const len = Math.hypot(mx, my);
@@ -2282,6 +2293,58 @@ export class GameSimulation {
       this.onStateSync();
     }
     return { ok: true, msg: opt.feedback };
+  }
+
+  public setGamepadMove(mx: number, my: number): void {
+    this.gamepadMove.x = mx;
+    this.gamepadMove.y = my;
+  }
+
+  public exportCloudSave(): CloudSavePayload {
+    return {
+      floor: this.floor,
+      gold: this.stats.gold,
+      level: this.stats.level,
+      unspentPoints: this.stats.unspentPoints,
+      str: this.stats.str,
+      dex: this.stats.dex,
+      con: this.stats.con,
+      int: this.stats.int,
+      cha: this.stats.cha,
+      selectedRace: this.stats.selectedRace,
+      selectedClass: this.stats.selectedClass,
+      clubTattoo: this.stats.clubTattoo,
+      cookbookUnlocked: this.stats.cookbookUnlocked,
+      bootsEquipped: this.stats.bootsEquipped,
+      conductorHatEquipped: this.stats.conductorHatEquipped,
+      rescuedSurvivors: Array.from(this.rescuedSurvivors),
+      equippedGear: this.equippedGear.slice(0, 12),
+      heirloomUnlocked: this.stats.cookbookUnlocked || loadHeirloomLocal().cookbookInherited,
+    };
+  }
+
+  public applyCloudSave(payload: CloudSavePayload): void {
+    this.loadFloor(payload.floor ?? 1, true);
+    this.stats.gold = Number(payload.gold ?? 60);
+    this.stats.level = Number(payload.level ?? 1);
+    this.stats.unspentPoints = Number(payload.unspentPoints ?? 0);
+    this.stats.str = Number(payload.str ?? 10);
+    this.stats.dex = Number(payload.dex ?? 10);
+    this.stats.con = Number(payload.con ?? 10);
+    this.stats.int = Number(payload.int ?? 10);
+    this.stats.cha = Number(payload.cha ?? 14);
+    this.stats.selectedRace = payload.selectedRace ?? null;
+    this.stats.selectedClass = payload.selectedClass ?? null;
+    this.stats.clubTattoo = payload.clubTattoo ?? 'none';
+    this.stats.cookbookUnlocked = Boolean(payload.cookbookUnlocked);
+    this.stats.bootsEquipped = Boolean(payload.bootsEquipped);
+    this.stats.conductorHatEquipped = Boolean(payload.conductorHatEquipped);
+    this.skills.syncRaceCap(this.stats.selectedRace);
+    this.equippedGear = Array.isArray(payload.equippedGear) ? payload.equippedGear : [];
+    this.rescuedSurvivors = new Set(Array.isArray(payload.rescuedSurvivors) ? payload.rescuedSurvivors : []);
+    this.floor3NeedsSelection = this.floor === 3 && !this.stats.selectedClass;
+    this.pushChat('CLOUD_SAVE', `Restored save: Floor ${this.floor} • Lvl ${this.stats.level} • ${this.stats.gold}g`, true);
+    this.onStateSync();
   }
 
   public getSnapshot(): UIStateSnapshot {

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   addDoc,
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -9,6 +11,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -68,6 +71,7 @@ export function CookbookModal({ showrunnerScanning, onClose }: Props) {
               body: String(data.body ?? ''),
               isPublic: Boolean(data.isPublic),
               isPlayerNote: true,
+              upvotedBy: Array.isArray(data.upvotedBy) ? data.upvotedBy.map(String) : [],
               createdMs: ts,
             };
           });
@@ -118,6 +122,7 @@ export function CookbookModal({ showrunnerScanning, onClose }: Props) {
           title: cleanTitle,
           body: cleanBody,
           isPublic: true,
+          upvotedBy: [],
           createdAt: serverTimestamp(),
         });
       } catch (err) {
@@ -135,6 +140,19 @@ export function CookbookModal({ showrunnerScanning, onClose }: Props) {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleToggleUpvote = async (entry: CookbookEntry) => {
+    try {
+      const activeUser = await ensureGoogleSignedIn();
+      if (!activeUser) return;
+      const already = (entry.upvotedBy ?? []).includes(activeUser.uid);
+      await updateDoc(doc(db, 'cookbook_notes', entry.id), {
+        upvotedBy: already ? arrayRemove(activeUser.uid) : arrayUnion(activeUser.uid),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `cookbook_notes/${entry.id}`);
     }
   };
 
@@ -288,6 +306,20 @@ export function CookbookModal({ showrunnerScanning, onClose }: Props) {
                 <span>{entry.authorCrawler}</span>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <span>{entry.edition}</span>
+                  {entry.isPlayerNote && (
+                    <button
+                      className="btn-ghost"
+                      style={{
+                        padding: '2px 7px',
+                        fontSize: '0.68rem',
+                        borderColor: user && (entry.upvotedBy ?? []).includes(user.uid) ? 'var(--accent-emerald)' : undefined,
+                        color: user && (entry.upvotedBy ?? []).includes(user.uid) ? 'var(--accent-emerald)' : undefined,
+                      }}
+                      onClick={() => handleToggleUpvote(entry)}
+                    >
+                      ▲ Verified ({(entry.upvotedBy ?? []).length})
+                    </button>
+                  )}
                   {user && entry.ownerId === user.uid && (
                     <button
                       className="btn-ghost"

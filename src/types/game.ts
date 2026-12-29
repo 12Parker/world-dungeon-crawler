@@ -330,6 +330,7 @@ export interface CookbookEntry {
   body: string;
   isPublic?: boolean;
   isPlayerNote?: boolean;
+  upvotedBy?: string[];
 }
 
 export interface OdetteChoice {

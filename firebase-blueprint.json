@@ -13,7 +13,7 @@
         "authorCrawler": {
           "type": "string",
           "description": "Display handle of the crawler author",
-          "maxLength": 80
+          "maxLength": 100
         },
         "edition": {
           "type": "string",
@@ -33,6 +33,11 @@
         "isPublic": {
           "type": "boolean",
           "description": "Whether the note is shared across authenticated crawlers"
+        },
+        "upvotedBy": {
+          "type": "array",
+          "description": "Unique Firebase Auth UIDs that verified this Cookbook note (max 500)",
+          "items": { "type": "string" }
         },
         "createdAt": {
           "type": "string",
@@ -57,7 +62,7 @@
           "maxLength": 80
         },
         "floorReached": {
-          "type": "number",
+          "type": "integer",
           "description": "Highest floor reached (1 to 4)"
         },
         "dominantArchetype": {
@@ -66,8 +71,8 @@
           "maxLength": 60
         },
         "peakViewers": {
-          "type": "number",
-          "description": "Peak galactic broadcast viewer count"
+          "type": "integer",
+          "description": "Peak galactic broadcast viewer count (0 to 1,000,000,000)"
         },
         "victory": {
           "type": "boolean",
@@ -83,6 +88,45 @@
         }
       },
       "required": ["ownerId", "crawlerName", "floorReached", "dominantArchetype", "peakViewers", "victory", "isPublic", "createdAt"]
+    },
+    "CrawlerSave": {
+      "title": "Private Cloud Campaign Save",
+      "description": "Owner-scoped cloud save snapshot for resuming Floors 1-4 campaigns and Heirloom unlocks.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player",
+          "maxLength": 128
+        },
+        "floor": {
+          "type": "integer",
+          "description": "Current floor (1 to 4)"
+        },
+        "label": {
+          "type": "string",
+          "description": "Human-readable save summary",
+          "maxLength": 100
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized campaign state JSON (max 65000 chars)",
+          "maxLength": 65000
+        },
+        "heirloomUnlocked": {
+          "type": "boolean",
+          "description": "Whether Cookbook / Heirloom perks persist across resets"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["ownerId", "floor", "label", "payloadJson", "heirloomUnlocked", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -93,6 +137,10 @@
     "/crawler_runs/{runId}": {
       "schema": "CrawlerRun",
       "description": "Galactic broadcast records of crawler runs through Floors 1-4"
+    },
+    "/crawler_saves/{userId}": {
+      "schema": "CrawlerSave",
+      "description": "Private owner-only cloud campaign save slot keyed by Firebase Auth UID"
     }
   }
 }

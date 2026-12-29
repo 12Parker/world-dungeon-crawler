@@ -15,7 +15,8 @@ A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl
 - **Bopca Diner, Vendors & Crafting Benches:** Spend Gold on floor-duration Bopca meals, neutral Borant vending, alignment-unlocked **Desperado Club** / **Club Vanquisher** merchants, **Mordecai's Alchemy Bench**, and **Carl's Sapper Table**.
 - **System AI Director 2.0:** 36 behavioral achievement triggers, adaptive loot boxes, dynamic playstyle mutations, anti-camping ambushes, covert *Dungeon Anarchist's Cookbook*, and live mid-combat **Sponsor Challenges**.
 - **Branching Quests, 9-Room Floors & Iron Tangle Puzzle (Phase 5):** All 4 floors now feature 9-room 4x3 fog-of-war maps with **Meadow Lark survivor rescues** (Imani, Elle, Brandon & Chris, Guild Master Vex, Abyss Line-4 Crawlers) unlocking `[R]` cooperative assists; the **6-Hour Stairwell Gamble / Collapse Rush** on Floors 1–2; a 3-clue **Dark Circus** chain extending the Floor 3 Doomsday fuse; **Ghoul Generators** and an interactive **Transit Line Deduction Board** (`[M]`) on Floor 4; plus **Odette Highlight Reels** and **coded 90s-sitcom Zev cipher chats**.
-- **Cloud Persistence:** Firebase Auth (Google Sign-In) + Firestore for shared *Cookbook* notes (`cookbook_notes`) and the Galactic Hall of Records (`crawler_runs`), served from Google Cloud Run.
+- **Cloud Saves, Heirloom Mode, Community Voting & Polish (Phase 6):** Owner-only cloud campaign saves (`crawler_saves/{uid}`), **Roguelite Heirloom Mode** (inheriting *Cookbook* access + a Memorial Box after a run ends), atomic `.toSet()` UID-verified *Cookbook* upvoting, **Live Galactic Broadcast Ticker**, hardened **5/5 Firestore rules**, lazy-loaded modal code-splitting (211 kB main chunk), **HTML5 Gamepad API** support, and toggleable mobile/tablet touch controls.
+- **Cloud Persistence:** Firebase Auth (Google Sign-In) + Firestore (`cookbook_notes`, `crawler_runs`, `crawler_saves`), served from Google Cloud Run.
 
 ## Controls
 

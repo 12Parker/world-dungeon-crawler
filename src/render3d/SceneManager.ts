@@ -6,8 +6,10 @@
 import * as THREE from 'three';
 import type { GameSimulation } from '../engine/GameSimulation';
 import { CameraDirector } from './CameraDirector';
+import { AnimRigController, normalizeModel, sharedAssetLoader, tintModel } from './AssetLoader';
 import {
   createCarlRig3D,
+  createSurvivorRig3D,
   createElleRig3D,
   createEnemyMesh3D,
   createKatiaRig3D,
@@ -45,7 +47,7 @@ export class SceneManager {
   private currentRoomKey = '';
 
   private enemyMeshes = new Map<string, THREE.Group>();
-  private barrelMeshes = new Map<string, THREE.Mesh>();
+  private barrelMeshes = new Map<string, THREE.Group>();
   private junkMeshes = new Map<string, THREE.Mesh>();
   private bombMeshes = new Map<string, THREE.Mesh>();
   private projMeshes = new Map<string, THREE.Mesh>();
@@ -214,6 +216,10 @@ export class SceneManager {
     for (const v of this.roomBuilt?.vatBubbles ?? []) {
       v.position.y = 1.46 + Math.sin(t * 4 + v.position.x) * 0.03;
     }
+    for (let i = 0; i < (this.roomBuilt?.torchLights.length ?? 0); i++) {
+      const tl = this.roomBuilt!.torchLights[i];
+      tl.intensity = 8.5 + Math.sin(t * 11 + i * 2.3) * 1.6 + Math.sin(t * 23 + i) * 0.6;
+    }
 
     // 1. Update Carl & Donut (live gear sockets!)
     const px = toWorldX(rs.player.x);
@@ -226,8 +232,18 @@ export class SceneManager {
     this.carl.leftArm.rotation.x = -swing * 0.7;
     const punch = rs.player.attackAnim > 0 ? Math.sin((rs.player.attackAnim / 0.2) * Math.PI) * 1.4 : 0;
     this.carl.rightArm.rotation.x = swing * 0.7 - punch;
-    this.carl.donutTail.rotation.z = Math.sin(t * 5) * 0.35;
-    this.carl.donut.position.y = 1.62 + Math.sin(t * 3) * 0.04;
+    if (this.carl.hasGLB) {
+      if (this.carl.anim) {
+        this.carl.anim.setState(rs.player.attackAnim > 0 ? 'attack' : rs.player.moving ? 'move' : 'idle');
+        this.carl.anim.update(dt);
+      } else {
+        this.carl.bodyPivot.position.y = rs.player.moving ? Math.abs(Math.sin(t * 14)) * 0.1 : Math.sin(t * 2.2) * 0.025;
+        this.carl.glbHolder.rotation.z = rs.player.moving ? Math.sin(t * 14) * 0.045 : 0;
+        this.carl.glbHolder.rotation.x = rs.player.attackAnim > 0 ? 0.22 : 0;
+      }
+    }
+    this.carl.donutTail.rotation.z = Math.sin(t * 5) * 0.32;
+    this.carl.donut.position.y = 1.56 + Math.sin(t * 3) * 0.04;
 
     this.carl.jacket.visible = rs.equippedSlots.has('jacket') || rs.stats.level >= 1;
     this.carl.gauntlets.forEach((m) => (m.visible = rs.equippedSlots.has('hands') || rs.stats.level >= 1));
@@ -241,50 +257,52 @@ export class SceneManager {
     this.playerLight.position.set(px, 3.1, pz);
     this.playerLight.color.setHex(rs.reflexActive ? 0x67e8f9 : 0xfde68a);
 
-    // Mordecai subtly faces Carl
+    // Mordecai subtly faces Carl + plays idle clip
     if (this.mordecai.visible) {
       this.mordecai.lookAt(px, 0, pz);
-      this.mordecai.position.y = Math.sin(t * 2) * 0.03;
+      (this.mordecai.userData.anim as AnimRigController | undefined)?.update(dt);
     }
 
-    // 2. Companions
+    // 2. Companions with live skeletal AnimationMixer playback
     this.mongo.position.set(toWorldX(rs.mongo.x), 0, toWorldZ(rs.mongo.y));
     this.mongo.rotation.y = -rs.mongo.facing + Math.PI / 2;
+    const mAnim = this.mongo.userData.anim as AnimRigController | undefined;
+    if (mAnim) {
+      mAnim.setState(rs.player.moving ? 'move' : 'idle');
+      mAnim.update(dt);
+    }
 
     this.katia.root.visible = rs.katia.active;
     if (rs.katia.active) {
       this.katia.root.position.set(toWorldX(rs.katia.x), 0, toWorldZ(rs.katia.y));
       updateKatiaStance3D(this.katia, rs.katia.stance);
+      const kAnim = this.katia.root.userData.anim as AnimRigController | undefined;
+      if (kAnim) {
+        kAnim.setState(rs.player.moving ? 'move' : 'idle');
+        kAnim.update(dt);
+      }
     }
 
     this.elle.root.visible = rs.elle.active;
     if (rs.elle.active) {
-      this.elle.root.position.set(toWorldX(rs.elle.x), Math.sin(t * 3) * 0.08, toWorldZ(rs.elle.y));
+      this.elle.root.position.set(toWorldX(rs.elle.x), Math.sin(t * 3) * 0.06, toWorldZ(rs.elle.y));
       this.elle.shards.rotation.y = t * 2.2;
+      const eAnim = this.elle.root.userData.anim as AnimRigController | undefined;
+      if (eAnim) {
+        eAnim.setState(rs.player.moving ? 'move' : 'idle');
+        eAnim.update(dt);
+      }
     }
 
     // 3. Survivors / Clues / Ghoul Generators
     if (rs.blueprint.survivor && !rs.survivorRescued) {
       if (!this.survivorMesh) {
-        this.survivorMesh = new THREE.Group();
-        const body = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.26, 0.3, 1.35, 10),
-          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.35 }),
-        );
-        body.position.y = 0.72;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshStandardMaterial({ color: 0xf1d3bd }));
-        head.position.y = 1.6;
-        const beacon = new THREE.Mesh(
-          new THREE.RingGeometry(0.65, 0.85, 24),
-          new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide }),
-        );
-        beacon.rotation.x = -Math.PI / 2;
-        beacon.position.y = 0.04;
-        this.survivorMesh.add(body, head, beacon);
+        this.survivorMesh = createSurvivorRig3D();
         this.survivorMesh.position.set(toWorldX(rs.blueprint.survivor.x), 0, toWorldZ(rs.blueprint.survivor.y));
         this.scene.add(this.survivorMesh);
       }
-      this.survivorMesh.rotation.y = Math.sin(t * 2) * 0.4;
+      this.survivorMesh.rotation.y = Math.sin(t * 1.4) * 0.25;
+      (this.survivorMesh.userData.anim as AnimRigController | undefined)?.update(dt);
     } else if (this.survivorMesh) {
       this.scene.remove(this.survivorMesh);
       this.survivorMesh = null;
@@ -350,7 +368,12 @@ export class SceneManager {
       }
       mesh.position.set(toWorldX(e.x), 0, toWorldZ(e.y));
       mesh.lookAt(px, 0, pz);
-      mesh.scale.setScalar(e.hitFlash > 0 ? 1.12 : 1.0);
+      mesh.scale.setScalar(e.hitFlash > 0 ? 1.1 : 1.0);
+      const enAnim = mesh.userData.anim as AnimRigController | undefined;
+      if (enAnim) {
+        enAnim.setState(e.hitFlash > 0 ? 'hit' : rs.inSafeRoom ? 'idle' : 'move');
+        enAnim.update(dt);
+      }
 
       if (e.activeTelegraph) {
         const tel = e.activeTelegraph;
@@ -393,14 +416,24 @@ export class SceneManager {
     }
     for (const b of rs.barrels) {
       if (!this.barrelMeshes.has(b.id)) {
-        const mesh = new THREE.Mesh(
+        const holder = new THREE.Group();
+        holder.position.set(toWorldX(b.x), 0, toWorldZ(b.y));
+        const fallback = new THREE.Mesh(
           new THREE.CylinderGeometry(0.36, 0.38, 0.92, 12),
           new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55, metalness: 0.25 }),
         );
-        mesh.position.set(toWorldX(b.x), 0.46, toWorldZ(b.y));
-        mesh.castShadow = true;
-        this.barrelMeshes.set(b.id, mesh);
-        this.scene.add(mesh);
+        fallback.position.y = 0.46;
+        fallback.castShadow = true;
+        holder.add(fallback);
+        this.barrelMeshes.set(b.id, holder);
+        this.scene.add(holder);
+        sharedAssetLoader.loadGLB('prop_barrel').then((res) => {
+          if (!res) return;
+          tintModel(res.scene, 0xdc2626, 0.52);
+          const norm = normalizeModel(res.scene, 1.0);
+          holder.remove(fallback);
+          holder.add(norm);
+        });
       }
     }
 

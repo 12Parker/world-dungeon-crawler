@@ -53,11 +53,17 @@ export class TurntableStage {
     this.carl.auraRing.visible = false;
     this.pedestal.add(this.carl.root);
 
+    let last = performance.now();
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
-      const t = performance.now() / 1000;
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const t = now / 1000;
       this.pedestal.rotation.y = this.yaw;
-      this.carl.donut.position.y = 1.62 + Math.sin(t * 2.5) * 0.03;
+      if (this.carl.anim) this.carl.anim.update(dt);
+      this.carl.bodyPivot.position.y = Math.sin(t * 2.1) * 0.018;
+      this.carl.donut.position.y = 1.56 + Math.sin(t * 2.5) * 0.03;
       this.carl.donutTail.rotation.z = Math.sin(t * 3.5) * 0.3;
       this.renderer.render(this.scene, this.camera);
     };

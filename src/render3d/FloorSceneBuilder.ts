@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { RoomBlueprint } from '../engine/FloorGenerator';
+import { normalizeModel, sharedAssetLoader } from './AssetLoader';
 import type { ProceduralPBRTextures } from './ProceduralPBRTextures';
 
 export const WORLD_SCALE = 36; // 36px (2D) = 1.0m (3D)
@@ -29,6 +30,7 @@ export interface BuiltRoomVisuals {
   portalRing: THREE.Mesh | null;
   trackLightGroup: THREE.Group | null;
   vatBubbles: THREE.Mesh[];
+  torchLights: THREE.PointLight[];
 }
 
 export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): BuiltRoomVisuals {
@@ -134,6 +136,7 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
 
   // 4. Interior Walls, Pillars, Moonshine Vats & Stainless Subway Poles
   const vatBubbles: THREE.Mesh[] = [];
+  const torchLights: THREE.PointLight[] = [];
   const steelMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 0.88, roughness: 0.2 });
   const woodVatMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 });
   const hoochMat = new THREE.MeshStandardMaterial({
@@ -161,6 +164,13 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
       vat.castShadow = true;
       vat.receiveShadow = true;
       group.add(vat);
+      sharedAssetLoader.loadGLB('prop_keg').then((res) => {
+        if (!res) return;
+        const norm = normalizeModel(res.scene, 1.55);
+        norm.position.set(cx, 0, cz);
+        group.remove(vat);
+        group.add(norm);
+      });
 
       const liquid = new THREE.Mesh(new THREE.CircleGeometry(r * 0.85, 20), hoochMat);
       liquid.rotation.x = -Math.PI / 2;
@@ -174,6 +184,15 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
       block.castShadow = true;
       block.receiveShadow = true;
       group.add(block);
+      if (w.kind === 'pillar' && bp.theme !== 'iron_tangle_train') {
+        sharedAssetLoader.loadGLB('prop_pillar').then((res) => {
+          if (!res) return;
+          const norm = normalizeModel(res.scene, 2.75);
+          norm.position.set(cx, 0, cz);
+          group.remove(block);
+          group.add(norm);
+        });
+      }
 
       if (w.kind === 'pillar' && bp.theme === 'overworld_sky') {
         const rune = new THREE.Mesh(
@@ -193,17 +212,33 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
   if (bp.doors.S) doorDefs.push(['S', toWorldX(ROOM_PX_W / 2), rd / 2 - 0.15, 2.8, 0.6]);
   if (bp.doors.W) doorDefs.push(['W', -rw / 2 + 0.15, toWorldZ(ROOM_PX_H / 2), 0.6, 2.8]);
   if (bp.doors.E) doorDefs.push(['E', rw / 2 - 0.15, toWorldZ(ROOM_PX_H / 2), 0.6, 2.8]);
-  for (const [, dx, dz, dw, dd] of doorDefs) {
+  for (const [dir, dx, dz, dw, dd] of doorDefs) {
     const pad = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.12, dd), doorGlowMat);
     pad.position.set(dx, 0.06, dz);
     group.add(pad);
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(dw > dd ? dw + 0.2 : 0.18, 0.9, dd > dw ? dd + 0.2 : 0.18),
-      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.6 }),
-    );
-    frame.position.set(dx, 0.45, dz);
-    frame.visible = false; // subtle floor pad glow keeps sightlines crisp
-    group.add(frame);
+    if (dir !== 'S') {
+      sharedAssetLoader.loadGLB('prop_arch').then((res) => {
+        if (!res) return;
+        const norm = normalizeModel(res.scene, 2.65);
+        norm.position.set(dx, 0, dz);
+        if (dir === 'E' || dir === 'W') norm.rotation.y = Math.PI / 2;
+        group.add(norm);
+      });
+    }
+    if (dir === 'N' || dir === 'E' || dir === 'W') {
+      const tx = dir === 'N' ? dx - 2.1 : dx;
+      const tz = dir === 'N' ? dz + 0.55 : dz - 2.0;
+      const tLight = new THREE.PointLight(0xfbbf24, 9, 10, 1.8);
+      tLight.position.set(tx, 2.0, tz);
+      group.add(tLight);
+      torchLights.push(tLight);
+      sharedAssetLoader.loadGLB('prop_torch').then((res) => {
+        if (!res) return;
+        const norm = normalizeModel(res.scene, 1.55);
+        norm.position.set(tx, 0.4, tz);
+        group.add(norm);
+      });
+    }
   }
 
   // 6. Safe Room Pad
@@ -225,6 +260,15 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     );
     edges.position.set(toWorldX(sr.x + sr.w / 2), 0.04, toWorldZ(sr.y + sr.h / 2));
     group.add(edges);
+    const tLight = new THREE.PointLight(0x34d399, 8, 9, 1.8);
+    tLight.position.set(toWorldX(sr.x + sr.w * 0.5), 2.2, toWorldZ(sr.y + sr.h * 0.5));
+    group.add(tLight);
+    sharedAssetLoader.loadGLB('prop_table').then((res) => {
+      if (!res) return;
+      const norm = normalizeModel(res.scene, 0.92);
+      norm.position.set(toWorldX(sr.x + 58), 0, toWorldZ(sr.y + 44));
+      group.add(norm);
+    });
   }
 
   // 7. Stairwell Pad
@@ -247,6 +291,12 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     inner.rotation.x = -Math.PI / 2;
     inner.position.set(toWorldX(st.x), 0.02, toWorldZ(st.y));
     group.add(inner);
+    sharedAssetLoader.loadGLB('prop_stairs').then((res) => {
+      if (!res) return;
+      const norm = normalizeModel(res.scene, 1.45);
+      norm.position.set(toWorldX(st.x), -0.55, toWorldZ(st.y));
+      group.add(norm);
+    });
   }
 
   // 8. Floor 4 Employee Portal
@@ -262,5 +312,25 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     group.add(portalRing);
   }
 
-  return { group, stairRing, portalRing, trackLightGroup, vatBubbles };
+  // 9. Atmospheric non-colliding corner props (KayKit Dungeon Remastered)
+  if (bp.theme !== 'iron_tangle_train') {
+    const cornerProps: [string, number, number, number, number][] = [
+      ['prop_crates', -rw / 2 + 1.4, -rd / 2 + 1.35, 1.55, 0.3],
+      ['prop_rubble', rw / 2 - 1.55, -rd / 2 + 1.3, 0.95, 0.9],
+      ['prop_chest', rw / 2 - 1.65, rd / 2 - 1.4, 0.85, -0.5],
+      ['prop_rubble', -rw / 2 + 1.6, rd / 2 - 1.35, 0.85, 2.1],
+    ];
+    for (const [key, px, pz, h, rot] of cornerProps) {
+      if (bp.safeRoom && px < -rw / 4 && pz < -rd / 6) continue;
+      sharedAssetLoader.loadGLB(key).then((res) => {
+        if (!res) return;
+        const norm = normalizeModel(res.scene, h);
+        norm.position.set(px, 0, pz);
+        norm.rotation.y = rot;
+        group.add(norm);
+      });
+    }
+  }
+
+  return { group, stairRing, portalRing, trackLightGroup, vatBubbles, torchLights };
 }

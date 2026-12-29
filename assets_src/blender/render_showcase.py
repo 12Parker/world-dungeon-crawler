@@ -16,14 +16,14 @@ def reset_studio() -> None:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 24
+    scene.cycles.samples = 32
     scene.cycles.use_denoising = False
     scene.cycles.max_bounces = 3
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 2
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "Filmic"
-    scene.view_settings.exposure = 0.35
+    scene.view_settings.exposure = 0.45
 
     # Warm dark dungeon background world
     world = bpy.data.worlds.new("StudioWorld")
@@ -55,9 +55,9 @@ def reset_studio() -> None:
         direction = Vector(target) - Vector(loc)
         lo.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
-    add_area("Key", (4.5, -6.0, 5.2), (0, 0, 0.9), 420, (1.0, 0.86, 0.68), 3.6)
-    add_area("Fill", (-5.5, -4.5, 3.2), (0, 0, 0.9), 180, (0.72, 0.84, 1.0), 4.0)
-    add_area("Rim", (-2.0, 6.0, 4.5), (0, 0, 1.0), 260, (0.55, 0.82, 1.0), 3.2)
+    add_area("Key", (4.5, -6.0, 5.2), (0, 0, 0.9), 460, (1.0, 0.86, 0.68), 3.2)
+    add_area("Fill", (-5.5, -4.5, 3.2), (0, 0, 0.9), 190, (0.72, 0.84, 1.0), 4.0)
+    add_area("Rim", (-2.0, 6.0, 4.5), (0, 0, 1.0), 300, (0.55, 0.82, 1.0), 3.0)
 
 
 def import_glb(filename: str, loc: tuple[float, float, float], rot_z_deg: float = 0.0) -> bpy.types.Object:
@@ -71,6 +71,16 @@ def import_glb(filename: str, loc: tuple[float, float, float], rot_z_deg: float 
     holder.rotation_euler = (0, 0, math.radians(rot_z_deg))
     for r in roots:
         r.parent = holder
+    # Pose armature to Idle action frame 6 so renders show real live combat/idle stances!
+    for o in new_objs:
+        if o.type == "ARMATURE" and o.animation_data:
+            idle_act = next((a for a in bpy.data.actions if "Idle" in a.name and any(t.name == "Idle" for t in o.animation_data.nla_tracks)), None)
+            if o.animation_data.nla_tracks:
+                for tr in o.animation_data.nla_tracks:
+                    tr.mute = ("Idle" not in tr.name)
+            elif idle_act:
+                o.animation_data.action = idle_act
+    bpy.context.scene.frame_set(6)
     return holder
 
 

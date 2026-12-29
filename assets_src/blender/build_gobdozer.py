@@ -21,12 +21,13 @@ import common as c  # noqa: E402
 def build() -> None:
     c.reset_scene()
 
-    m_brass = c.make_mat_tex("Gobdozer_Brass", "gobdozer_brass.png", roughness=0.36, metallic=0.82)
-    m_steel = c.make_mat_tex("Gobdozer_Steel", "gobdozer_steel.png", roughness=0.44, metallic=0.78)
-    m_dark_iron = c.make_mat_solid("Gobdozer_DarkIron", (0.14, 0.15, 0.17, 1.0), roughness=0.58, metallic=0.74)
-    m_tread = c.make_mat_solid("Gobdozer_Tread", (0.10, 0.10, 0.11, 1.0), roughness=0.84, metallic=0.25)
-    m_fire = c.make_mat_tex("Gobdozer_Fire", "gobdozer_firebox.png", roughness=0.2, emissive=True, emission_strength=3.4)
-    m_copper = c.make_mat_solid("Gobdozer_Copper", (0.72, 0.36, 0.18, 1.0), roughness=0.34, metallic=0.85)
+    m_brass = c.make_mat_tex("Gobdozer_Brass", "gobdozer_brass.png", roughness=0.30, metallic=0.88, normal_strength=1.15, use_vertex_ao=True)
+    m_steel = c.make_mat_tex("Gobdozer_Steel", "gobdozer_steel.png", roughness=0.38, metallic=0.84, normal_strength=1.10, use_vertex_ao=True)
+    m_dark_iron = c.make_mat_solid("Gobdozer_DarkIron", (0.13, 0.14, 0.16, 1.0), roughness=0.50, metallic=0.80)
+    m_tread = c.make_mat_solid("Gobdozer_Tread", (0.09, 0.09, 0.10, 1.0), roughness=0.82, metallic=0.22)
+    m_fire = c.make_mat_tex("Gobdozer_Fire", "gobdozer_firebox.png", roughness=0.2, normal_strength=0.0, emissive=True, emission_strength=3.8)
+    m_copper = c.make_mat_solid("Gobdozer_Copper", (0.76, 0.38, 0.18, 1.0), roughness=0.28, metallic=0.90)
+    m_dial = c.make_mat_solid("Gobdozer_Dial", (0.94, 0.90, 0.78, 1.0), roughness=0.18)
 
     arm = c.build_armature(
         "Gobdozer_Rig",
@@ -56,57 +57,55 @@ def build() -> None:
 
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         tx = sgn * 0.88
-        # Outer armored track frame
         track_hull = c.make_box(f"TrackHull_{side}", (tx, 0.12, 0.42), (0.44, 2.15, 0.62), m_steel, bevel=0.08)
         add(track_hull, "Chassis")
-        # Heavy rubber/steel tread band wrapping top/bottom/front/back
         tread_belt = c.make_box(f"TreadBelt_{side}", (tx, 0.12, 0.36), (0.48, 2.32, 0.72), m_tread, bevel=0.22)
         add(tread_belt, "Chassis", uv="none")
-        # Individual raised tread cleat bars along top & front arc
         for ci in range(8):
             cy = -0.82 + ci * 0.27
-            cleat_t = c.make_box(f"CleatT_{side}_{ci}", (tx, cy, 0.73), (0.50, 0.08, 0.05), m_dark_iron, bevel=0.008)
-            add(cleat_t, "Chassis", uv="none")
-            cleat_b = c.make_box(f"CleatB_{side}_{ci}", (tx, cy, 0.025), (0.50, 0.08, 0.05), m_dark_iron, bevel=0.008)
-            add(cleat_b, "Chassis", uv="none")
-        # Front/rear sprocket wheels & 3 lower bogie rollers
+            add(c.make_box(f"CleatT_{side}_{ci}", (tx, cy, 0.73), (0.50, 0.08, 0.05), m_dark_iron, bevel=0.008), "Chassis", uv="none")
+            add(c.make_box(f"CleatB_{side}_{ci}", (tx, cy, 0.025), (0.50, 0.08, 0.05), m_dark_iron, bevel=0.008), "Chassis", uv="none")
         for wi, (wy, wz, wr) in enumerate(((-0.82, 0.38, 0.30), (1.06, 0.38, 0.30), (-0.32, 0.24, 0.18), (0.12, 0.24, 0.18), (0.56, 0.24, 0.18))):
-            wh = c.make_cyl(f"Wheel_{side}_{wi}", (tx + sgn * 0.22, wy, wz), wr, wr, 0.14, m_brass if wi < 2 else m_steel, verts=16, rot=(0, math.pi / 2, 0))
-            add(wh, "Chassis", uv="none")
-            hub = c.make_cyl(f"Hub_{side}_{wi}", (tx + sgn * 0.28, wy, wz), wr * 0.38, wr * 0.38, 0.08, m_dark_iron, verts=10, rot=(0, math.pi / 2, 0))
-            add(hub, "Chassis", uv="none")
+            add(c.make_cyl(f"Wheel_{side}_{wi}", (tx + sgn * 0.22, wy, wz), wr, wr, 0.14, m_brass if wi < 2 else m_steel, verts=18, rot=(0, math.pi / 2, 0)), "Chassis", uv="none")
+            add(c.make_cyl(f"Hub_{side}_{wi}", (tx + sgn * 0.28, wy, wz), wr * 0.38, wr * 0.38, 0.08, m_dark_iron, verts=12, rot=(0, math.pi / 2, 0)), "Chassis", uv="none")
 
     # --- MASSIVE HORIZONTAL RIVETED BRASS BOILER DRUM ---
-    boiler = c.make_cyl("Boiler_Drum", (0, 0.08, 1.32), 0.72, 0.72, 1.88, m_brass, verts=28, rot=(math.pi / 2, 0, 0), bevel=0.04)
+    boiler = c.make_cyl("Boiler_Drum", (0, 0.08, 1.32), 0.72, 0.72, 1.88, m_brass, verts=32, rot=(math.pi / 2, 0, 0), bevel=0.04)
+    c.bake_vertex_ao(boiler, distance=0.25, floor_val=0.62)
     add(boiler, "Boiler")
-    # Decorative bolted iron bands around boiler
     for by in (-0.72, -0.18, 0.38, 0.88):
-        band = c.make_torus(f"BoilerBand_{by:.2f}", (0, by, 1.32), 0.725, 0.042, m_dark_iron, rot=(math.pi / 2, 0, 0), major_seg=28, minor_seg=10)
-        add(band, "Boiler", uv="none")
+        add(c.make_torus(f"BoilerBand_{by:.2f}", (0, by, 1.32), 0.725, 0.042, m_dark_iron, rot=(math.pi / 2, 0, 0), major_seg=30, minor_seg=10), "Boiler", uv="none")
+        # 3D forged bolt heads around each boiler band
+        for bi in range(8):
+            ba = (bi / 8.0) * math.tau
+            bx, bz = math.cos(ba) * 0.76, 1.32 + math.sin(ba) * 0.76
+            if bz > 0.90:
+                add(c.make_sphere(f"Rivet_{by:.2f}_{bi}", (bx, by, bz), (0.022, 0.022, 0.022), m_brass, 8, 6), "Boiler", uv="none")
+
+    # Side brass pressure gauge + valve handwheel!
+    add(c.make_cyl("Gauge_Case", (-0.76, -0.45, 1.56), 0.14, 0.14, 0.07, m_brass, verts=20, rot=(0, math.pi / 2, 0)), "Boiler", uv="none")
+    add(c.make_cyl("Gauge_Face", (-0.79, -0.45, 1.56), 0.11, 0.11, 0.02, m_dial, verts=18, rot=(0, math.pi / 2, 0)), "Boiler", uv="none")
+    add(c.make_box("Gauge_Needle", (-0.805, -0.43, 1.58), (0.01, 0.08, 0.014), m_dark_iron, rot=(math.radians(38), 0, 0), bevel=0.002), "Boiler", uv="none")
+    add(c.make_torus("Valve_Wheel", (0.86, 0.12, 1.56), 0.13, 0.022, m_copper, rot=(0, math.pi / 2, 0), major_seg=18, minor_seg=8), "Boiler", uv="none")
 
     # --- FRONT GLOWING ORANGE SLATTED FIREBOX GRILLE ---
-    fire_ring = c.make_torus("Firebox_Rim", (0, -0.88, 1.32), 0.56, 0.068, m_steel, rot=(math.pi / 2, 0, 0), major_seg=26, minor_seg=10)
-    add(fire_ring, "Boiler", uv="none")
-    fire_core = c.make_cyl("Firebox_Glow", (0, -0.86, 1.32), 0.52, 0.52, 0.08, m_fire, verts=24, rot=(math.pi / 2, 0, 0))
-    add(fire_core, "Boiler", uv="smart")
-    # Vertical iron furnace grate bars across glowing core
+    add(c.make_torus("Firebox_Rim", (0, -0.88, 1.32), 0.56, 0.068, m_steel, rot=(math.pi / 2, 0, 0), major_seg=28, minor_seg=10), "Boiler", uv="none")
+    add(c.make_cyl("Firebox_Glow", (0, -0.86, 1.32), 0.52, 0.52, 0.08, m_fire, verts=26, rot=(math.pi / 2, 0, 0)), "Boiler", uv="smart")
     for gx in (-0.34, -0.17, 0.0, 0.17, 0.34):
         bar_h = 0.92 if abs(gx) < 0.25 else 0.74
-        bar = c.make_box(f"GrateBar_{gx:.2f}", (gx, -0.92, 1.32), (0.046, 0.055, bar_h), m_dark_iron, bevel=0.008)
-        add(bar, "Boiler", uv="none")
+        add(c.make_box(f"GrateBar_{gx:.2f}", (gx, -0.92, 1.32), (0.046, 0.055, bar_h), m_dark_iron, bevel=0.008), "Boiler", uv="none")
 
-    # Rear cab armor plate + brass steam dome + copper exhaust pipes
     cab = c.make_box("Cab_Rear", (0, 0.86, 1.48), (1.36, 0.42, 0.96), m_steel, bevel=0.04)
+    c.bake_vertex_ao(cab, distance=0.25, floor_val=0.62)
     add(cab, "Boiler")
-    dome = c.make_sphere("Steam_Dome", (0, -0.22, 2.02), (0.28, 0.28, 0.24), m_brass, 18, 12)
+    dome = c.make_sphere("Steam_Dome", (0, -0.22, 2.02), (0.28, 0.28, 0.24), m_brass, 20, 14)
     add(dome, "Boiler")
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         pipe = c.make_tube(
             f"ExhaustPipe_{side}",
             [(sgn * 0.72, -0.45, 1.34), (sgn * 0.92, -0.15, 1.34), (sgn * 0.92, 0.55, 1.30), (sgn * 0.65, 0.76, 1.15)],
             [0.095, 0.095, 0.095, 0.085],
-            m_copper,
-            sides=14,
+            m_copper, sides=14,
         )
         add(pipe, "Boiler", uv="none")
 

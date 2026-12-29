@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "playtest": "python3 scripts/playtest.py"
   },
   "dependencies": {
     "@types/three": "^0.188.0",

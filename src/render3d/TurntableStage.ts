@@ -78,6 +78,7 @@ export class TurntableStage {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       this.pedestal.rotation.y = this.yaw;
+      if (this.carl.hasGLB) this.carl.conductorHat.visible = false;
       if (this.carl.anim) this.carl.anim.update(dt);
       const dAnim = this.donut.userData.anim as AnimRigController | undefined;
       if (dAnim) dAnim.update(dt);

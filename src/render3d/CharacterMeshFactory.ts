@@ -280,6 +280,7 @@ export function createCarlRig3D(pbr: ProceduralPBRTextures): CarlRig3D {
     glbHolder.add(norm);
     glbHolder.visible = true;
     proceduralBody.visible = false;
+    rig.conductorHat.visible = false;
     rig.hasGLB = true;
     if (res.animations.length > 0) {
       rig.anim = new AnimRigController(res.scene, res.animations);
@@ -346,28 +347,43 @@ export function createKatiaRig3D(): { root: THREE.Group; shieldMesh: THREE.Mesh;
   shieldMesh.position.set(0, 0.88, 0.56);
   root.add(shieldMesh);
 
+  const stanceRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.58, 0.72, 28),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }),
+  );
+  stanceRing.rotation.x = -Math.PI / 2;
+  stanceRing.position.y = 0.03;
+  stanceRing.visible = false;
+  root.add(stanceRing);
+
   const ramMesh = new THREE.Mesh(
-    new THREE.ConeGeometry(0.55, 1.3, 6),
+    new THREE.ConeGeometry(0.32, 0.75, 6),
     new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.3 }),
   );
   ramMesh.rotation.x = Math.PI / 2;
-  ramMesh.position.set(0, 0.9, 0.6);
+  ramMesh.position.set(0, 0.82, 0.78);
   ramMesh.visible = false;
   root.add(ramMesh);
 
   const anchorMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.75, 0.92, 0.38, 8),
+    new THREE.CylinderGeometry(0.68, 0.82, 0.2, 8),
     new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.85, roughness: 0.3 }),
   );
-  anchorMesh.position.y = 0.2;
+  anchorMesh.position.y = 0.1;
   anchorMesh.visible = false;
   root.add(anchorMesh);
+
+  root.userData.hasGLB = false;
+  root.userData.stanceRing = stanceRing;
 
   sharedAssetLoader.loadGLB('katia').then((res) => {
     if (!res) return;
     const norm = normalizeModel(res.scene, 1.86);
     root.remove(placeholder);
     root.add(norm);
+    root.userData.hasGLB = true;
+    shieldMesh.visible = false;
+    stanceRing.visible = true;
     if (res.animations.length > 0) {
       root.userData.anim = new AnimRigController(res.scene, res.animations);
     }
@@ -377,12 +393,19 @@ export function createKatiaRig3D(): { root: THREE.Group; shieldMesh: THREE.Mesh;
 }
 
 export function updateKatiaStance3D(
-  rig: { shieldMesh: THREE.Mesh; ramMesh: THREE.Mesh; anchorMesh: THREE.Mesh },
+  rig: { root: THREE.Group; shieldMesh: THREE.Mesh; ramMesh: THREE.Mesh; anchorMesh: THREE.Mesh },
   stance: KatiaMorphStance,
 ): void {
-  rig.shieldMesh.visible = stance === 'SHIELD';
+  const hasGLB = Boolean(rig.root.userData.hasGLB);
+  const stanceRing = rig.root.userData.stanceRing as THREE.Mesh | undefined;
+  rig.shieldMesh.visible = !hasGLB && stance === 'SHIELD';
   rig.ramMesh.visible = stance === 'RAM';
   rig.anchorMesh.visible = stance === 'ANCHOR';
+  if (stanceRing) {
+    stanceRing.visible = hasGLB;
+    const mat = stanceRing.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(stance === 'RAM' ? 0xf59e0b : stance === 'ANCHOR' ? 0x94a3b8 : 0x38bdf8);
+  }
 }
 
 export function createElleRig3D(): { root: THREE.Group; shards: THREE.Group } {
@@ -477,7 +500,7 @@ interface EnemyGLBSpec {
 
 const ENEMY_GLB_MAP: Record<string, EnemyGLBSpec> = {
   goblin: { key: 'goblin', height: 1.24 },
-  meth_llama: { key: 'meth_llama', height: 1.65, tint: 0xd49b4b, tintStrength: 0.25 },
+  meth_llama: { key: 'meth_llama', height: 1.65 },
   revup_cultist: { key: 'revup_cultist', height: 1.74, tint: 0x45b5a8, tintStrength: 0.45 },
   bonker: { key: 'bonker', height: 1.98, tint: 0x9c7853, tintStrength: 0.22 },
   ruin_stalker: { key: 'ruin_stalker', height: 1.85, tint: 0x5889c4, tintStrength: 0.45 },

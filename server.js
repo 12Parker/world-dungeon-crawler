@@ -22,6 +22,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
 };
 
 const server = http.createServer((req, res) => {

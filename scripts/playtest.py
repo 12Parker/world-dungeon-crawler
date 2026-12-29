@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Automated WebGL2 Play Tester for World Dungeon: Earth.
+
+Launches headless Google Chrome (SwiftShader WebGL2) via Playwright, walks
+through Floors 1-4, party close-ups, combat, bosses, moonshine kegs,
+Inventory 3D turntable, and Mordecai dialogue close-up, capturing numbered
+screenshots + telemetry JSON so every visual change can be verified in-game.
+
+Usage:
+    python3 scripts/playtest.py [--url https://...] [--port 4179] [--out playtest_shots]
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from PIL import Image, ImageStat
+from playwright.sync_api import sync_playwright
+
+CHROME_PATH = "/usr/bin/google-chrome"
+WEBGL_ARGS = [
+    "--use-gl=angle",
+    "--use-angle=swiftshader",
+    "--enable-webgl",
+    "--ignore-gpu-blocklist",
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+]
+
+
+def wait_for_server(url: str, timeout: float = 20.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=2.0) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.25)
+    raise RuntimeError(f"Server did not become ready at {url} within {timeout}s")
+
+
+def wait_for_assets(page, timeout_ms: int = 25000) -> dict:
+    page.evaluate(f"() => window.__PLAYTEST__?.waitForAssets({timeout_ms})")
+    page.wait_for_timeout(450)
+    return page.evaluate("() => window.__PLAYTEST__?.getTelemetry()")
+
+
+def snap_cam(page, yaw: float, pitch: float, distance: float) -> None:
+    page.evaluate(
+        "([y, p, d]) => window.__PLAYTEST__?.setCamera({ yaw: y, pitch: p, distance: d, snap: true })",
+        [yaw, pitch, distance],
+    )
+    page.wait_for_timeout(350)
+
+
+def check_stage_brightness(img_path: Path) -> tuple[float, float]:
+    im = Image.open(img_path).convert("RGB").crop((20, 190, 1260, 700))
+    stat = ImageStat.Stat(im)
+    mean_rgb = sum(stat.mean) / 3.0
+    std_rgb = sum(stat.stddev) / 3.0
+    return round(mean_rgb, 2), round(std_rgb, 2)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Automated WebGL2 Play Tester")
+    ap.add_argument("--url", default=None, help="Existing server URL (skips spawning node server.js)")
+    ap.add_argument("--port", type=int, default=4179, help="Local port when spawning node server.js")
+    ap.add_argument("--out", default="playtest_shots", help="Output directory for screenshots & report.json")
+    args = ap.parse_args()
+
+    repo_root = Path(__file__).resolve().parent.parent
+    out_dir = Path(args.out).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    server_proc = None
+    target_url = args.url
+    if not target_url:
+        target_url = f"http://127.0.0.1:{args.port}"
+        env = os.environ.copy()
+        env["PORT"] = str(args.port)
+        server_proc = subprocess.Popen(
+            ["node", "server.js"],
+            cwd=str(repo_root),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        wait_for_server(f"{target_url}/healthz")
+
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    http_errors: list[dict] = []
+    blank_shots: list[str] = []
+    shots: list[dict] = []
+
+    def record_shot(page, filename: str, label: str, extra: dict | None = None) -> dict:
+        tel = wait_for_assets(page)
+        dest = out_dir / filename
+        page.screenshot(path=str(dest))
+        mean_rgb, std_rgb = check_stage_brightness(dest)
+        is_blank = mean_rgb < 12.0 or std_rgb < 6.0
+        if is_blank:
+            blank_shots.append(f"{filename} (mean={mean_rgb}, std={std_rgb})")
+        entry = {"file": filename, "label": label, "meanRGB": mean_rgb, "stdRGB": std_rgb, "telemetry": tel}
+        if extra:
+            entry.update(extra)
+        shots.append(entry)
+        loaded_n = len((tel or {}).get("assets", {}).get("loaded", []))
+        failed = (tel or {}).get("assets", {}).get("failed", [])
+        status = "BLANK!" if is_blank else f"rgb={mean_rgb}/{std_rgb}"
+        print(f"  [SHOT] {filename:32s} | {label:28s} | {status:16s} | loaded={loaded_n} failed={failed}", flush=True)
+        return tel
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path=CHROME_PATH,
+                headless=True,
+                args=WEBGL_ARGS,
+            )
+            context = browser.new_context(viewport={"width": 1280, "height": 720})
+            page = context.new_page()
+
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+            page.on(
+                "console",
+                lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+            )
+
+            def on_response(resp):
+                if resp.status >= 400 and ("/models/" in resp.url or "/assets/" in resp.url):
+                    http_errors.append({"url": resp.url, "status": resp.status})
+
+            page.on("response", on_response)
+
+            print(f"[PLAYTEST] Navigating to {target_url}", flush=True)
+            page.goto(target_url, wait_until="networkidle", timeout=30000)
+            page.wait_for_selector("#btn-enter-dungeon-f1", timeout=15000)
+            page.wait_for_function("() => Boolean(window.__PLAYTEST__)", timeout=10000)
+
+            # 01: Title Prologue
+            page.screenshot(path=str(out_dir / "01_title_prologue.png"))
+            print("  [SHOT] 01_title_prologue.png            | Title Prologue", flush=True)
+
+            # 02: Floor 1 Safe Room wide (verify WebGL2 + Carl GLB)
+            page.click("#btn-enter-dungeon-f1")
+            page.wait_for_function("() => window.__PLAYTEST__?.getTelemetry()?.started === true", timeout=15000)
+            tel_f1 = record_shot(page, "02_f1_saferoom_wide.png", "Floor 1 Safe Room Wide")
+
+            # 03: Walk/turn test + close-up of heroes (Carl, Donut, Mongo, Mordecai, Safe Room table)
+            before_pos = dict(tel_f1["player"])
+            page.evaluate("() => window.__PLAYTEST__.walkFrames(['KeyD', 'KeyS'], 14)")
+            snap_cam(page, 0.35, 0.44, 6.8)
+            tel_cu = record_shot(page, "03_f1_heroes_closeup.png", "Floor 1 Heroes Close-Up")
+            after_pos = dict(tel_cu["player"])
+            moved_dist = ((after_pos["x"] - before_pos["x"]) ** 2 + (after_pos["y"] - before_pos["y"]) ** 2) ** 0.5
+            print(f"  [MOVE] Carl moved {moved_dist:.1f}px, facing={after_pos['facingAngle']:.2f} rad", flush=True)
+
+            # 04: Floor 1 Meth-Llama Crossroads (new llama + goblins + pillars + TNT barrel + brick walls)
+            page.evaluate("() => window.__PLAYTEST__.gotoRoom('f1_r1')")
+            wait_for_assets(page)
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('attack')")
+            snap_cam(page, 0.25, 0.60, 12.0)
+            record_shot(page, "04_f1_meth_llama_combat.png", "Floor 1 Meth Llama Combat")
+
+            # 05: Floor 1 Gob-Dozer Boss
+            page.evaluate("() => window.__PLAYTEST__.gotoRoom('f1_r4')")
+            wait_for_assets(page)
+            snap_cam(page, -0.25, 0.60, 13.5)
+            record_shot(page, "05_f1_gobdozer_boss.png", "Floor 1 Gob-Dozer Boss")
+
+            # 06: Floor 2 Bootleg Moonshine Vat Hall (new horizontal spigot kegs!)
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(2); window.__PLAYTEST__.gotoRoom('f2_r1'); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.20, 0.64, 12.5)
+            record_shot(page, "06_f2_moonshine_kegs.png", "Floor 2 Moonshine Kegs")
+
+            # 07: Floor 3 Full Party (Carl, Donut, Mongo, Katia, Elle) vs Magister Boss
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(3); window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f3_r4', 520, 310); window.__PLAYTEST__.enableAllCompanions(); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.15, 0.56, 13.8)
+            record_shot(page, "07_f3_party_magister.png", "Floor 3 Party vs Magister")
+
+            # 08: Floor 4 Iron Tangle Subway Car
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(4); window.__PLAYTEST__.gotoRoom('f4_r0'); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.15, 0.72, 15.0)
+            record_shot(page, "08_f4_iron_tangle.png", "Floor 4 Iron Tangle")
+
+            # 09: Inventory 3D Turntable Pedestal
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('openBag')")
+            page.wait_for_timeout(900)
+            record_shot(page, "09_inventory_turntable.png", "Inventory 3D Turntable")
+
+            # 10: Dialogue Over-the-Shoulder Close-Up with Mordecai (Floor 1 Safe Room)
+            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.startFloor(1); window.__PLAYTEST__.gotoRoom('f1_r0'); }")
+            wait_for_assets(page)
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('openDialogue')")
+            page.wait_for_timeout(1200)
+            record_shot(page, "10_dialogue_closeup.png", "Dialogue Close-Up (Mordecai)")
+
+            final_tel = page.evaluate("() => window.__PLAYTEST__?.getTelemetry()")
+            browser.close()
+
+        loaded_all = (final_tel or {}).get("assets", {}).get("loaded", [])
+        failed_all = (final_tel or {}).get("assets", {}).get("failed", [])
+        carl_ok = bool((tel_f1.get("scene") or {}).get("carlHasGLB"))
+        render3d_ok = bool(tel_f1.get("render3D"))
+
+        report = {
+            "targetUrl": target_url,
+            "render3D": render3d_ok,
+            "carlHasGLB": carl_ok,
+            "carlMovedPx": round(moved_dist, 2),
+            "loadedModels": loaded_all,
+            "failedModels": failed_all,
+            "blankShots": blank_shots,
+            "httpErrors": http_errors,
+            "consoleErrors": console_errors,
+            "pageErrors": page_errors,
+            "shots": shots,
+        }
+        report_path = out_dir / "report.json"
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+        critical_failures = []
+        if not render3d_ok:
+            critical_failures.append("render3D is false (WebGL2 unavailable)")
+        if not carl_ok:
+            critical_failures.append("carl.glb failed to load into SceneManager")
+        if failed_all:
+            critical_failures.append(f"Failed GLBs: {failed_all}")
+        if blank_shots:
+            critical_failures.append(f"Blank canvas shots: {blank_shots}")
+        if http_errors:
+            critical_failures.append(f"HTTP errors: {http_errors}")
+        if page_errors:
+            critical_failures.append(f"Uncaught page errors: {page_errors}")
+
+        print(f"\n[PLAYTEST] Report saved: {report_path}", flush=True)
+        print(f"[PLAYTEST] Loaded models ({len(loaded_all)}): {', '.join(loaded_all)}", flush=True)
+        if console_errors:
+            print(f"[PLAYTEST] Console errors ({len(console_errors)}): {console_errors}", flush=True)
+        if critical_failures:
+            print(f"[PLAYTEST] FAILED: {critical_failures}", file=sys.stderr, flush=True)
+            return 1
+        print("[PLAYTEST] PASS — 0 critical errors!", flush=True)
+        return 0
+    finally:
+        if server_proc is not None:
+            server_proc.terminate()
+            try:
+                server_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server_proc.kill()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

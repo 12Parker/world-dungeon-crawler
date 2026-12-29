@@ -117,7 +117,31 @@ export class AssetLoader {
   private loader = new GLTFLoader();
   private cache = new Map<string, LoadedGLB>();
   private checked = new Set<string>();
+  private loadedKeys = new Set<string>();
+  private failedKeys = new Set<string>();
   private pending = new Map<string, Promise<LoadedGLB | null>>();
+
+  /** Returns loaded, failed, and pending GLB asset keys for QA/playtesting. */
+  public getStats(): { loaded: string[]; failed: string[]; pending: number } {
+    return {
+      loaded: Array.from(this.loadedKeys).sort(),
+      failed: Array.from(this.failedKeys).sort(),
+      pending: this.pending.size,
+    };
+  }
+
+  /** Resolves once all in-flight GLB requests settle or timeoutMs elapses. */
+  public async waitForIdle(timeoutMs = 15000): Promise<void> {
+    const deadline = performance.now() + timeoutMs;
+    while (this.pending.size > 0 && performance.now() < deadline) {
+      await Promise.race([
+        Promise.allSettled(Array.from(this.pending.values())),
+        new Promise<void>((r) => setTimeout(r, Math.max(50, Math.min(500, deadline - performance.now())))),
+      ]);
+      // Yield one macrotask so follow-up chained loads can register
+      await new Promise<void>((r) => setTimeout(r, 20));
+    }
+  }
 
   /** Loads `/models/<key>.glb` once, returning a SkeletonUtils-safe clone + clips. */
   public loadGLB(key: string): Promise<LoadedGLB | null> {
@@ -151,6 +175,7 @@ export class AssetLoader {
           });
           const entry: LoadedGLB = { scene: gltf.scene, animations: gltf.animations ?? [] };
           this.cache.set(key, entry);
+          this.loadedKeys.add(key);
           this.checked.add(key);
           resolve({
             scene: SkeletonUtils.clone(entry.scene) as THREE.Group,
@@ -159,6 +184,7 @@ export class AssetLoader {
         },
         undefined,
         () => {
+          this.failedKeys.add(key);
           this.checked.add(key);
           resolve(null);
         },

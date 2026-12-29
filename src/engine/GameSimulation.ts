@@ -383,6 +383,7 @@ export class GameSimulation {
 
     this.floor = floor;
     this.pendingOdetteNextFloor = null;
+    this.floor3NeedsSelection = false;
     if (!fullReset && this.stats.activeMealBuff) {
       if (this.stats.activeMealBuff.manaBonus > 0) {
         this.stats.maxMana = Math.max(85, this.stats.maxMana - this.stats.activeMealBuff.manaBonus);
@@ -502,6 +503,42 @@ export class GameSimulation {
     this.blastRings = [];
     this.fx.resetRoom();
     this.doorCooldown = 0.55;
+  }
+
+  /** Playtester helper: jump directly to any room on the current floor at a safe open coordinate. */
+  public debugGotoRoom(roomId: string, overrideX?: number, overrideY?: number): boolean {
+    const target = this.rooms.get(roomId);
+    if (!target) return false;
+    const bp = target.blueprint;
+    // Choose a safe open spawn coordinate avoiding interior walls/vats and not on top of enemies
+    let sx = overrideX ?? 240;
+    let sy = overrideY ?? 310;
+    if (overrideX === undefined && overrideY === undefined) {
+      if (bp.safeRoom) {
+        sx = bp.safeRoom.x + Math.min(130, bp.safeRoom.w * 0.6);
+        sy = bp.safeRoom.y + bp.safeRoom.h * 0.55;
+      } else if (bp.walls.some((w) => sx > w.x - 36 && sx < w.x + w.w + 36 && sy > w.y - 36 && sy < w.y + w.h + 36)) {
+        sx = 180;
+        sy = 310;
+      }
+    }
+    this.enterRoom(roomId, sx, sy);
+    this.player.facingAngle = 0;
+    this.onStateSync();
+    return true;
+  }
+
+  /** Playtester helper: activate Katia & Elle flanking Carl so all 5 party members render together. */
+  public debugEnableAllCompanions(): void {
+    this.katia.active = true;
+    this.elle.active = true;
+    this.katia.x = this.player.x + 48;
+    this.katia.y = this.player.y - 34;
+    this.elle.x = this.player.x - 42;
+    this.elle.y = this.player.y - 38;
+    this.mongo.x = this.player.x - 38;
+    this.mongo.y = this.player.y + 34;
+    this.onStateSync();
   }
 
   public cycleKatiaStance(): void {

@@ -8,6 +8,7 @@ import { PortraitAvatar } from './components/PortraitAvatar';
 import { TitlePrologue } from './components/TitlePrologue';
 import { DialogueStage } from './components/DialogueStage';
 import { TouchControlsOverlay } from './components/TouchControlsOverlay';
+import { sharedAssetLoader } from './render3d/AssetLoader';
 import { isWebGL2Available, SceneManager } from './render3d/SceneManager';
 import { buildHaggleCheck, type SkillCheckRequest } from './systems/SkillCheckSystem';
 import { GamepadController } from './input/GamepadController';
@@ -77,6 +78,9 @@ export default function App() {
   const simRef = useRef<GameSimulation | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [snap, setSnap] = useState<UIStateSnapshot | null>(null);
+  const [playtestMode] = useState<boolean>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('playtest') === '1',
+  );
 
   if (!simRef.current) {
     simRef.current = new GameSimulation(() => {
@@ -87,6 +91,101 @@ export default function App() {
   useEffect(() => {
     setSnap(simRef.current!.getSnapshot());
   }, []);
+
+  // Expose lightweight QA/playtest API for automated Playwright visual inspection & ?playtest=1 toolbar
+  useEffect(() => {
+    type PlaytestAction =
+      | 'attack'
+      | 'stomp'
+      | 'missiles'
+      | 'pounce'
+      | 'katiaStance'
+      | 'openBag'
+      | 'openDialogue'
+      | 'openSafeRoom'
+      | 'closeModals';
+    const api = {
+      startFloor: (f: FloorNumber) => {
+        const sim = simRef.current!;
+        sim.loadFloor(f, true);
+        setRunSaved(false);
+        setRunSaveError(null);
+        setSafeRoomOpen(false);
+        setCookbookOpen(false);
+        setBagOpen(false);
+        setTransitOpen(false);
+        setDialogueOpen(false);
+        setSnap(sim.getSnapshot());
+        setStarted(true);
+      },
+      gotoRoom: (roomId: string, x?: number, y?: number) => {
+        const ok = simRef.current!.debugGotoRoom(roomId, x, y);
+        if (ok) setSnap(simRef.current!.getSnapshot());
+        return ok;
+      },
+      enableAllCompanions: () => {
+        simRef.current!.debugEnableAllCompanions();
+        setSnap(simRef.current!.getSnapshot());
+      },
+      setCamera: (opts: { yaw?: number; pitch?: number; distance?: number; snap?: boolean }) => {
+        sceneMgrRef.current?.director.setOrbit(opts.yaw, opts.pitch, opts.distance, Boolean(opts.snap));
+      },
+      triggerAction: (action: PlaytestAction) => {
+        const sim = simRef.current!;
+        if (action === 'attack') sim.triggerGauntletAttack();
+        else if (action === 'stomp') sim.triggerBarefootStomp();
+        else if (action === 'missiles') sim.triggerDonutMissiles();
+        else if (action === 'pounce') sim.triggerMongoPounce();
+        else if (action === 'katiaStance') sim.cycleKatiaStance();
+        else if (action === 'openBag') setBagOpen(true);
+        else if (action === 'openDialogue') setDialogueOpen(true);
+        else if (action === 'openSafeRoom') setSafeRoomOpen(true);
+        else if (action === 'closeModals') {
+          sim.floor3NeedsSelection = false;
+          setSafeRoomOpen(false);
+          setCookbookOpen(false);
+          setBagOpen(false);
+          setTransitOpen(false);
+          setDialogueOpen(false);
+        }
+        setSnap(sim.getSnapshot());
+      },
+      walkFrames: async (codes: string[], frames = 18) => {
+        const sim = simRef.current!;
+        for (const c of codes) sim.setKey(c, true);
+        for (let i = 0; i < frames; i++) {
+          sim.update(0.032);
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        for (const c of codes) sim.setKey(c, false);
+        setSnap(sim.getSnapshot());
+      },
+      waitForAssets: async (timeoutMs = 15000) => {
+        await sharedAssetLoader.waitForIdle(timeoutMs);
+        for (let i = 0; i < 4; i++) {
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+      },
+      getTelemetry: () => {
+        const sim = simRef.current!;
+        const s = sim.getSnapshot();
+        return {
+          started: Boolean(sceneMgrRef.current) || !render3D,
+          render3D,
+          floor: s.floor,
+          roomId: sim.currentRoomId,
+          roomTitle: s.currentRoomTitle,
+          player: { x: sim.player.x, y: sim.player.y, facingAngle: sim.player.facingAngle },
+          assets: sharedAssetLoader.getStats(),
+          scene: sceneMgrRef.current?.getDebugState() ?? null,
+        };
+      },
+    };
+    (window as unknown as { __PLAYTEST__?: typeof api }).__PLAYTEST__ = api;
+    return () => {
+      delete (window as unknown as { __PLAYTEST__?: typeof api }).__PLAYTEST__;
+    };
+  }, [render3D]);
 
   // Scoped Firestore Hall of Records listener gated inside onAuthStateChanged
   useEffect(() => {
@@ -187,11 +286,11 @@ export default function App() {
   useEffect(() => {
     if (!started) return;
     let raf = 0;
-    let last = performance.now();
+    let last: number | null = null;
     let uiTick = 0;
 
     const frame = (now: number) => {
-      const dt = (now - last) / 1000;
+      const dt = last === null ? 0.016 : Math.max(0, Math.min(0.05, (now - last) / 1000));
       last = now;
       const sim = simRef.current!;
 
@@ -634,6 +733,48 @@ export default function App() {
             >
               Drag R-Click / M-Click / [Z][U]: Orbit • Scroll: Zoom • [Home]: Reset
             </div>
+
+            {playtestMode && (
+              <div
+                id="playtest-toolbar"
+                style={{
+                  position: 'absolute',
+                  top: 42,
+                  left: 12,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 4,
+                  maxWidth: 660,
+                  padding: '5px 7px',
+                  background: 'rgba(9,13,22,0.88)',
+                  border: '1px solid rgba(217,164,65,0.55)',
+                  borderRadius: 8,
+                  zIndex: 12,
+                }}
+              >
+                {([1, 2, 3, 4] as FloorNumber[]).map((f) => (
+                  <button
+                    key={f}
+                    className="btn-ghost"
+                    style={{ padding: '2px 7px', fontSize: '0.64rem', borderColor: snap.floor === f ? 'var(--accent-amber)' : undefined }}
+                    onClick={() => { sim.loadFloor(f, false); setSnap(sim.getSnapshot()); }}
+                  >
+                    F{f}
+                  </button>
+                ))}
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => { sim.loadFloor(1, false); sim.debugGotoRoom('f1_r0'); setSnap(sim.getSnapshot()); }}>Safe</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => { sim.loadFloor(1, false); sim.debugGotoRoom('f1_r1'); setSnap(sim.getSnapshot()); }}>Llama</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => { sim.loadFloor(1, false); sim.debugGotoRoom('f1_r4'); setSnap(sim.getSnapshot()); }}>Gob-Dozer</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => { sim.loadFloor(2, false); sim.debugGotoRoom('f2_r1'); setSnap(sim.getSnapshot()); }}>Vats</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => { sim.loadFloor(3, false); sim.debugGotoRoom('f3_r4'); setSnap(sim.getSnapshot()); }}>Magister</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => { sim.loadFloor(4, false); sim.debugGotoRoom('f4_r0'); setSnap(sim.getSnapshot()); }}>Tangle</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem', color: 'var(--accent-cyan)' }} onClick={() => { sim.debugEnableAllCompanions(); setSnap(sim.getSnapshot()); }}>Full Party</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => sceneMgrRef.current?.director.setOrbit(0.32, 0.44, 6.8, true)}>Close-Up</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => sceneMgrRef.current?.director.setOrbit(0, 0.86, 16.5, true)}>Wide</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => setBagOpen(true)}>Bag 3D</button>
+                <button className="btn-ghost" style={{ padding: '2px 7px', fontSize: '0.64rem' }} onClick={() => setDialogueOpen(true)}>Talk</button>
+              </div>
+            )}
 
             {snap.collapseRushActive && (
               <div

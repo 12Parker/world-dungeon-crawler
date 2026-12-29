@@ -179,6 +179,7 @@ export class SceneManager {
   }
 
   public syncAndRender(sim: GameSimulation, dt: number): void {
+    const safeDt = Math.max(0, Math.min(0.05, dt));
     const rs = sim.getRenderState();
     const roomKey = `${rs.floor}:${rs.roomId}`;
 
@@ -227,7 +228,8 @@ export class SceneManager {
       this.roomBuilt.trackLightGroup.position.x = -((t * 14) % 8);
     }
     for (const v of this.roomBuilt?.vatBubbles ?? []) {
-      v.position.y = 1.46 + Math.sin(t * 4 + v.position.x) * 0.03;
+      const pulse = 1 + Math.sin(t * 3.8 + v.position.x * 1.7) * 0.07;
+      v.scale.set(pulse, pulse, 1);
     }
     for (let i = 0; i < (this.roomBuilt?.torchLights.length ?? 0); i++) {
       const tl = this.roomBuilt!.torchLights[i];
@@ -240,7 +242,7 @@ export class SceneManager {
     this.carl.root.position.set(px, 0, pz);
     const targetCarlYaw = -rs.player.facingAngle + Math.PI / 2;
     const carlDiff = Math.atan2(Math.sin(targetCarlYaw - this.carlYaw), Math.cos(targetCarlYaw - this.carlYaw));
-    this.carlYaw += carlDiff * (1 - Math.exp(-16 * dt));
+    this.carlYaw += carlDiff * (1 - Math.exp(-16 * safeDt));
     this.carl.bodyPivot.rotation.y = this.carlYaw;
     const swing = rs.player.moving ? Math.sin(t * 14) * 0.45 : 0;
     this.carl.leftLeg.rotation.x = swing;
@@ -251,7 +253,7 @@ export class SceneManager {
     if (this.carl.hasGLB) {
       if (this.carl.anim) {
         this.carl.anim.setState(rs.player.attackAnim > 0 ? 'attack' : rs.player.moving ? 'move' : 'idle');
-        this.carl.anim.update(dt);
+        this.carl.anim.update(safeDt);
       } else {
         this.carl.bodyPivot.position.y = rs.player.moving ? Math.abs(Math.sin(t * 14)) * 0.1 : Math.sin(t * 2.2) * 0.025;
         this.carl.glbHolder.rotation.z = rs.player.moving ? Math.sin(t * 14) * 0.045 : 0;
@@ -263,7 +265,7 @@ export class SceneManager {
     const sideAngle = rs.player.facingAngle + Math.PI * 0.72;
     const targetDX = px + Math.cos(sideAngle) * 1.05;
     const targetDZ = pz + Math.sin(sideAngle) * 1.05;
-    const dLerp = 1 - Math.exp(-6.5 * dt);
+    const dLerp = 1 - Math.exp(-6.5 * safeDt);
     const stepDX = (targetDX - this.donutPos.x) * dLerp;
     const stepDZ = (targetDZ - this.donutPos.z) * dLerp;
     this.donutPos.x += stepDX;
@@ -272,12 +274,12 @@ export class SceneManager {
     this.donut.position.set(this.donutPos.x, 0, this.donutPos.z);
     const targetDonutYaw = dDist > 0.14 ? Math.atan2(stepDX, stepDZ) : this.carlYaw;
     const dDiff = Math.atan2(Math.sin(targetDonutYaw - this.donutYaw), Math.cos(targetDonutYaw - this.donutYaw));
-    this.donutYaw += dDiff * (1 - Math.exp(-12 * dt));
+    this.donutYaw += dDiff * (1 - Math.exp(-12 * safeDt));
     this.donut.rotation.y = this.donutYaw;
     const dAnim = this.donut.userData.anim as AnimRigController | undefined;
     if (dAnim) {
       dAnim.setState(dDist > 0.18 || rs.player.moving ? 'move' : 'idle');
-      dAnim.update(dt);
+      dAnim.update(safeDt);
     }
 
     this.carl.jacket.visible = rs.equippedSlots.has('jacket') || rs.stats.level >= 1;
@@ -295,7 +297,7 @@ export class SceneManager {
     // Mordecai subtly faces Carl + plays idle clip
     if (this.mordecai.visible) {
       this.mordecai.lookAt(px, 0, pz);
-      (this.mordecai.userData.anim as AnimRigController | undefined)?.update(dt);
+      (this.mordecai.userData.anim as AnimRigController | undefined)?.update(safeDt);
     }
 
     // 2. Companions with live skeletal AnimationMixer playback
@@ -304,7 +306,7 @@ export class SceneManager {
     const mAnim = this.mongo.userData.anim as AnimRigController | undefined;
     if (mAnim) {
       mAnim.setState(rs.player.moving ? 'move' : 'idle');
-      mAnim.update(dt);
+      mAnim.update(safeDt);
     }
 
     this.katia.root.visible = rs.katia.active;
@@ -314,7 +316,7 @@ export class SceneManager {
       const kAnim = this.katia.root.userData.anim as AnimRigController | undefined;
       if (kAnim) {
         kAnim.setState(rs.player.moving ? 'move' : 'idle');
-        kAnim.update(dt);
+        kAnim.update(safeDt);
       }
     }
 
@@ -325,7 +327,7 @@ export class SceneManager {
       const eAnim = this.elle.root.userData.anim as AnimRigController | undefined;
       if (eAnim) {
         eAnim.setState(rs.player.moving ? 'move' : 'idle');
-        eAnim.update(dt);
+        eAnim.update(safeDt);
       }
     }
 
@@ -337,7 +339,7 @@ export class SceneManager {
         this.scene.add(this.survivorMesh);
       }
       this.survivorMesh.rotation.y = Math.sin(t * 1.4) * 0.25;
-      (this.survivorMesh.userData.anim as AnimRigController | undefined)?.update(dt);
+      (this.survivorMesh.userData.anim as AnimRigController | undefined)?.update(safeDt);
     } else if (this.survivorMesh) {
       this.scene.remove(this.survivorMesh);
       this.survivorMesh = null;
@@ -407,7 +409,7 @@ export class SceneManager {
       const enAnim = mesh.userData.anim as AnimRigController | undefined;
       if (enAnim) {
         enAnim.setState(e.hitFlash > 0 ? 'hit' : rs.inSafeRoom ? 'idle' : 'move');
-        enAnim.update(dt);
+        enAnim.update(safeDt);
       }
 
       if (e.activeTelegraph) {
@@ -566,7 +568,7 @@ export class SceneManager {
       new THREE.Vector3(px, 0, pz),
       this.cursorWorld,
       rs.screenShake,
-      dt,
+      safeDt,
     );
 
     this.renderer.render(this.scene, this.camera);
@@ -574,6 +576,15 @@ export class SceneManager {
 
   public getMordecaiWorldPos(): THREE.Vector3 {
     return this.mordecai.position.clone();
+  }
+
+  public getDebugState(): { roomKey: string; carlHasGLB: boolean; enemyCount: number; barrelCount: number } {
+    return {
+      roomKey: this.currentRoomKey,
+      carlHasGLB: this.carl.hasGLB,
+      enemyCount: this.enemyMeshes.size,
+      barrelCount: this.barrelMeshes.size,
+    };
   }
 
   public dispose(): void {

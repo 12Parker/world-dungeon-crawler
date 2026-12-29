@@ -27,14 +27,27 @@ export class CameraDirector {
 
   private dialogueAnchor = new THREE.Vector3();
   private dialogueSpeaker = new THREE.Vector3();
+  private pendingSnap = false;
 
   public orbitBy(deltaYaw: number, deltaPitch = 0): void {
     this.targetYaw += deltaYaw;
-    this.targetPitch = Math.max(0.42, Math.min(1.24, this.targetPitch + deltaPitch));
+    this.targetPitch = Math.max(0.32, Math.min(1.24, this.targetPitch + deltaPitch));
   }
 
   public zoomBy(delta: number): void {
-    this.targetDistance = Math.max(7.5, Math.min(28, this.targetDistance + delta));
+    this.targetDistance = Math.max(4.5, Math.min(28, this.targetDistance + delta));
+  }
+
+  public setOrbit(yaw?: number, pitch?: number, distance?: number, snap = false): void {
+    if (yaw !== undefined) this.targetYaw = yaw;
+    if (pitch !== undefined) this.targetPitch = Math.max(0.28, Math.min(1.28, pitch));
+    if (distance !== undefined) this.targetDistance = Math.max(4.5, Math.min(30, distance));
+    if (snap) {
+      this.yaw = this.targetYaw;
+      this.pitch = this.targetPitch;
+      this.distance = this.targetDistance;
+      this.pendingSnap = true;
+    }
   }
 
   public resetOrbit(): void {
@@ -65,8 +78,9 @@ export class CameraDirector {
     shake: number,
     dt: number,
   ): void {
-    const smooth = 1 - Math.exp(-8 * Math.min(0.05, dt));
-    const camSmooth = 1 - Math.exp(-6.5 * Math.min(0.05, dt));
+    const safeDt = Math.max(0, Math.min(0.05, dt));
+    const smooth = 1 - Math.exp(-8 * safeDt);
+    const camSmooth = 1 - Math.exp(-6.5 * safeDt);
 
     this.yaw += (this.targetYaw - this.yaw) * smooth;
     this.pitch += (this.targetPitch - this.pitch) * smooth;
@@ -106,8 +120,22 @@ export class CameraDirector {
       );
     }
 
-    this.currentPos.lerp(this.desiredPos, camSmooth);
-    this.currentLook.lerp(this.desiredLook, camSmooth);
+    if (
+      this.pendingSnap ||
+      !Number.isFinite(this.currentPos.x) ||
+      !Number.isFinite(this.currentPos.y) ||
+      !Number.isFinite(this.currentPos.z) ||
+      !Number.isFinite(this.currentLook.x) ||
+      !Number.isFinite(this.currentLook.y) ||
+      !Number.isFinite(this.currentLook.z)
+    ) {
+      this.currentPos.copy(this.desiredPos);
+      this.currentLook.copy(this.desiredLook);
+      this.pendingSnap = false;
+    } else {
+      this.currentPos.lerp(this.desiredPos, camSmooth);
+      this.currentLook.lerp(this.desiredLook, camSmooth);
+    }
 
     let sx = 0;
     let sy = 0;

@@ -64,20 +64,100 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
   });
   const perimH = bp.theme === 'overworld_sky' ? 1.15 : 2.3;
   const perimThick = 0.45;
-  const perimSpecs: [number, number, number, number][] = [
-    [0, -rd / 2 - perimThick / 2, rw + perimThick * 2, perimThick],
-    [0, rd / 2 + perimThick / 2, rw + perimThick * 2, perimThick],
-    [-rw / 2 - perimThick / 2, 0, perimThick, rd],
-    [rw / 2 + perimThick / 2, 0, perimThick, rd],
+  const perimSpecs: [string, number, number, number, number][] = [
+    ['N', 0, -rd / 2 - perimThick / 2, rw + perimThick * 2, perimThick],
+    ['S', 0, rd / 2 + perimThick / 2, rw + perimThick * 2, perimThick],
+    ['W', -rw / 2 - perimThick / 2, 0, perimThick, rd],
+    ['E', rw / 2 + perimThick / 2, 0, perimThick, rd],
   ];
-  for (const [px, pz, pw, pd] of perimSpecs) {
-    // Low back/front walls so overhead camera never gets blocked by tall foreground geometry
-    const lowH = pz > rd / 3 ? 0.55 : perimH;
+  const replacePerimMeshes: { side: string; mesh: THREE.Mesh; px: number; pz: number; pw: number; pd: number }[] = [];
+  for (const [side, px, pz, pw, pd] of perimSpecs) {
+    // Low foreground South wall so overhead camera never gets blocked
+    const lowH = side === 'S' ? 0.55 : perimH;
     const m = new THREE.Mesh(new THREE.BoxGeometry(pw, lowH, pd), wallMat);
     m.position.set(px, lowH / 2, pz);
     m.castShadow = true;
     m.receiveShadow = true;
     group.add(m);
+    if (side !== 'S' && (bp.theme === 'cinderblock' || bp.theme === 'overworld_sky')) {
+      replacePerimMeshes.push({ side, mesh: m, px, pz, pw, pd });
+    }
+  }
+
+  // Helper: tile prop_wall GLB segments flush along a horizontal or vertical span
+  const addTiledWallSpan = (
+    template: THREE.Object3D,
+    rawSize: THREE.Vector3,
+    rawCenter: THREE.Vector3,
+    rawMinY: number,
+    cx: number,
+    cz: number,
+    length: number,
+    thick: number,
+    height: number,
+    vertical: boolean,
+  ): THREE.Group => {
+    const span = new THREE.Group();
+    const aspect = Math.max(0.45, rawSize.x / Math.max(0.01, rawSize.y));
+    const count = Math.max(1, Math.round(length / (height * aspect)));
+    const segLen = length / count;
+    const sx = segLen / Math.max(0.01, rawSize.x);
+    const sy = height / Math.max(0.01, rawSize.y);
+    const sz = Math.max(0.32, thick) / Math.max(0.01, rawSize.z);
+    for (let i = 0; i < count; i++) {
+      const offset = -length / 2 + segLen * (i + 0.5);
+      const clone = template.clone(true);
+      clone.scale.set(sx, sy, sz);
+      clone.position.set(-rawCenter.x * sx, -rawMinY * sy, -rawCenter.z * sz);
+      const holder = new THREE.Group();
+      holder.add(clone);
+      if (vertical) {
+        holder.rotation.y = Math.PI / 2;
+        holder.position.set(cx, 0, cz + offset);
+      } else {
+        holder.position.set(cx + offset, 0, cz);
+      }
+      span.add(holder);
+    }
+    return span;
+  };
+
+  if (replacePerimMeshes.length > 0) {
+    sharedAssetLoader.loadGLB('prop_wall').then((res) => {
+      if (!res) return;
+      res.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(res.scene);
+      const rawSize = new THREE.Vector3();
+      const rawCenter = new THREE.Vector3();
+      box.getSize(rawSize);
+      box.getCenter(rawCenter);
+      const doorGap = 2.4;
+      for (const spec of replacePerimMeshes) {
+        group.remove(spec.mesh);
+        if (spec.side === 'N') {
+          if (bp.doors.N) {
+            const halfLen = (rw - doorGap) / 2;
+            if (halfLen > 0.4) {
+              group.add(addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, -(doorGap / 2 + halfLen / 2), spec.pz, halfLen, perimThick, perimH, false));
+              group.add(addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, doorGap / 2 + halfLen / 2, spec.pz, halfLen, perimThick, perimH, false));
+            }
+          } else {
+            group.add(addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, 0, spec.pz, rw + perimThick, perimThick, perimH, false));
+          }
+        } else {
+          const hasDoor = spec.side === 'W' ? Boolean(bp.doors.W) : Boolean(bp.doors.E);
+          if (hasDoor) {
+            const halfLen = (rd - doorGap) / 2;
+            if (halfLen > 0.4) {
+              group.add(addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, spec.px, -(doorGap / 2 + halfLen / 2), halfLen, perimThick, perimH, true));
+              group.add(addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, spec.px, doorGap / 2 + halfLen / 2, halfLen, perimThick, perimH, true));
+            }
+          } else {
+            group.add(addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, spec.px, 0, rd, perimThick, perimH, true));
+          }
+        }
+      }
+    });
   }
 
   // 3. Floor-specific Architectural Dressing
@@ -144,6 +224,8 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     emissive: 0x65a30d,
     emissiveIntensity: 0.45,
     roughness: 0.2,
+    transparent: true,
+    opacity: 0.72,
   });
 
   for (const w of bp.walls) {
@@ -159,22 +241,23 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
       group.add(pole);
     } else if (w.kind === 'moonshine_vat') {
       const r = Math.min(sw, sd) * 0.52;
-      const vat = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 1.45, 20), woodVatMat);
-      vat.position.set(cx, 0.725, cz);
+      const vat = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 1.25, 20), woodVatMat);
+      vat.position.set(cx, 0.625, cz);
       vat.castShadow = true;
       vat.receiveShadow = true;
       group.add(vat);
       sharedAssetLoader.loadGLB('prop_keg').then((res) => {
         if (!res) return;
-        const norm = normalizeModel(res.scene, 1.55);
+        const norm = normalizeModel(res.scene, 1.25);
         norm.position.set(cx, 0, cz);
         group.remove(vat);
         group.add(norm);
       });
 
-      const liquid = new THREE.Mesh(new THREE.CircleGeometry(r * 0.85, 20), hoochMat);
+      // Glowing green moonshine spill puddle on the floor just forward of the keg spigot
+      const liquid = new THREE.Mesh(new THREE.CircleGeometry(r * 0.56, 20), hoochMat);
       liquid.rotation.x = -Math.PI / 2;
-      liquid.position.set(cx, 1.46, cz);
+      liquid.position.set(cx, 0.035, cz + r * 0.88);
       group.add(liquid);
       vatBubbles.push(liquid);
     } else {
@@ -192,14 +275,31 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
           group.remove(block);
           group.add(norm);
         });
+      } else if (w.kind === 'wall' && bp.theme !== 'iron_tangle_train') {
+        sharedAssetLoader.loadGLB('prop_wall').then((res) => {
+          if (!res) return;
+          res.scene.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(res.scene);
+          const rawSize = new THREE.Vector3();
+          const rawCenter = new THREE.Vector3();
+          box.getSize(rawSize);
+          box.getCenter(rawCenter);
+          const vertical = sd > sw;
+          const length = vertical ? sd : sw;
+          const thick = vertical ? sw : sd;
+          const span = addTiledWallSpan(res.scene, rawSize, rawCenter, box.min.y, cx, cz, length, thick, h, vertical);
+          group.remove(block);
+          group.add(span);
+        });
       }
 
       if (w.kind === 'pillar' && bp.theme === 'overworld_sky') {
         const rune = new THREE.Mesh(
-          new THREE.BoxGeometry(sw * 0.25, 0.9, sd + 0.06),
-          new THREE.MeshBasicMaterial({ color: 0xa78bfa }),
+          new THREE.RingGeometry(0.55, 0.68, 24),
+          new THREE.MeshBasicMaterial({ color: 0xa78bfa, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }),
         );
-        rune.position.set(cx, 1.2, cz);
+        rune.rotation.x = -Math.PI / 2;
+        rune.position.set(cx, 0.04, cz);
         group.add(rune);
       }
     }
@@ -232,12 +332,7 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
       tLight.position.set(tx, 2.05, tz);
       group.add(tLight);
       torchLights.push(tLight);
-      sharedAssetLoader.loadGLB('prop_torch').then((res) => {
-        if (!res) return;
-        const norm = normalizeModel(res.scene, 1.55);
-        norm.position.set(tx, 0.4, tz);
-        group.add(norm);
-      });
+      // prop_arch.glb already carries two lit wall torches on every N/E/W doorway
     }
   }
 

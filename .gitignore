@@ -8,3 +8,4 @@ assets_src/renders/
 assets_src/cc0_bases/
 __pycache__/
 *.pyc
+playtest_shots/

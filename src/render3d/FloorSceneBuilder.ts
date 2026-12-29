@@ -1,0 +1,266 @@
+/**
+ * FloorSceneBuilder — extrudes any RoomBlueprint directly into aligned Three.js PBR geometry
+ * so 3D walls, pillars, moonshine vats, subway poles, doors, Safe Rooms, portals, and stairwells
+ * match GameSimulation collision coordinates 100%.
+ */
+import * as THREE from 'three';
+import type { RoomBlueprint } from '../engine/FloorGenerator';
+import type { ProceduralPBRTextures } from './ProceduralPBRTextures';
+
+export const WORLD_SCALE = 36; // 36px (2D) = 1.0m (3D)
+export const ROOM_PX_W = 1040;
+export const ROOM_PX_H = 620;
+
+export function toWorldX(px: number): number {
+  return (px - ROOM_PX_W / 2) / WORLD_SCALE;
+}
+
+export function toWorldZ(py: number): number {
+  return (py - ROOM_PX_H / 2) / WORLD_SCALE;
+}
+
+export function toWorldSize(px: number): number {
+  return px / WORLD_SCALE;
+}
+
+export interface BuiltRoomVisuals {
+  group: THREE.Group;
+  stairRing: THREE.Mesh | null;
+  portalRing: THREE.Mesh | null;
+  trackLightGroup: THREE.Group | null;
+  vatBubbles: THREE.Mesh[];
+}
+
+export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): BuiltRoomVisuals {
+  const group = new THREE.Group();
+  const rw = toWorldSize(ROOM_PX_W);
+  const rd = toWorldSize(ROOM_PX_H);
+  const isCircus = bp.kind === 'circus' || /circus|big top/i.test(bp.title);
+
+  // 1. Floor Slab
+  const floorTex = pbr.getFloorSet(bp.theme, isCircus);
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: floorTex.map,
+    bumpMap: floorTex.bumpMap,
+    bumpScale: 0.08,
+    roughness: bp.theme === 'iron_tangle_train' ? 0.55 : 0.85,
+    metalness: bp.theme === 'iron_tangle_train' ? 0.35 : 0.05,
+  });
+  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(rw, rd), floorMat);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.receiveShadow = true;
+  group.add(floorMesh);
+
+  // 2. Perimeter Walls (cutouts implied by glowing door frames)
+  const wallTex = pbr.getWallSet(bp.theme);
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: wallTex.map,
+    bumpMap: wallTex.bumpMap,
+    bumpScale: 0.1,
+    roughness: 0.78,
+    metalness: bp.theme === 'iron_tangle_train' ? 0.45 : 0.08,
+  });
+  const perimH = bp.theme === 'overworld_sky' ? 1.15 : 2.3;
+  const perimThick = 0.45;
+  const perimSpecs: [number, number, number, number][] = [
+    [0, -rd / 2 - perimThick / 2, rw + perimThick * 2, perimThick],
+    [0, rd / 2 + perimThick / 2, rw + perimThick * 2, perimThick],
+    [-rw / 2 - perimThick / 2, 0, perimThick, rd],
+    [rw / 2 + perimThick / 2, 0, perimThick, rd],
+  ];
+  for (const [px, pz, pw, pd] of perimSpecs) {
+    // Low back/front walls so overhead camera never gets blocked by tall foreground geometry
+    const lowH = pz > rd / 3 ? 0.55 : perimH;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(pw, lowH, pd), wallMat);
+    m.position.set(px, lowH / 2, pz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+  }
+
+  // 3. Floor-specific Architectural Dressing
+  let trackLightGroup: THREE.Group | null = null;
+  if (bp.theme === 'overworld_sky') {
+    // Starry cavern dome sky ring
+    const starPts: number[] = [];
+    for (let i = 0; i < 220; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 18 + Math.random() * 14;
+      starPts.push(Math.cos(a) * r, 3 + Math.random() * 16, Math.sin(a) * r);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(starPts, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbfe4ff, size: 0.28, sizeAttenuation: true }));
+    group.add(pts);
+
+    if (isCircus) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(4.2, 4.5, 48),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.03;
+      group.add(ring);
+    }
+  } else if (bp.theme === 'iron_tangle_train') {
+    // Subway track sleepers + benches + passing tunnel light streaks outside windows
+    trackLightGroup = new THREE.Group();
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.9 });
+    for (let x = -rw * 0.7; x < rw * 0.7; x += 1.6) {
+      for (const side of [-1, 1]) {
+        const tie = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 1.5), sleeperMat);
+        tie.position.set(x, -0.3, side * (rd / 2 + 1.6));
+        trackLightGroup.add(tie);
+      }
+    }
+    const streakMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    for (let i = 0; i < 4; i++) {
+      const streak = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.14), streakMat);
+      streak.position.set(-rw / 2 + i * 9, 1.4, -rd / 2 - 2.4);
+      trackLightGroup.add(streak);
+    }
+    group.add(trackLightGroup);
+
+    // Scuffed blue subway bench seats along top/bottom interior walls
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.5 });
+    for (let px = 140; px < ROOM_PX_W - 140; px += 190) {
+      const seatN = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.52, 0.72), seatMat);
+      seatN.position.set(toWorldX(px), 0.26, -rd / 2 + 0.5);
+      seatN.castShadow = true;
+      seatN.receiveShadow = true;
+      group.add(seatN);
+    }
+  }
+
+  // 4. Interior Walls, Pillars, Moonshine Vats & Stainless Subway Poles
+  const vatBubbles: THREE.Mesh[] = [];
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 0.88, roughness: 0.2 });
+  const woodVatMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 });
+  const hoochMat = new THREE.MeshStandardMaterial({
+    color: 0xa3e635,
+    emissive: 0x65a30d,
+    emissiveIntensity: 0.45,
+    roughness: 0.2,
+  });
+
+  for (const w of bp.walls) {
+    const cx = toWorldX(w.x + w.w / 2);
+    const cz = toWorldZ(w.y + w.h / 2);
+    const sw = toWorldSize(w.w);
+    const sd = toWorldSize(w.h);
+
+    if (w.kind === 'train_pole') {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(sw * 0.42, sw * 0.42, 3.2, 16), steelMat);
+      pole.position.set(cx, 1.6, cz);
+      pole.castShadow = true;
+      group.add(pole);
+    } else if (w.kind === 'moonshine_vat') {
+      const r = Math.min(sw, sd) * 0.52;
+      const vat = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 1.45, 20), woodVatMat);
+      vat.position.set(cx, 0.725, cz);
+      vat.castShadow = true;
+      vat.receiveShadow = true;
+      group.add(vat);
+
+      const liquid = new THREE.Mesh(new THREE.CircleGeometry(r * 0.85, 20), hoochMat);
+      liquid.rotation.x = -Math.PI / 2;
+      liquid.position.set(cx, 1.46, cz);
+      group.add(liquid);
+      vatBubbles.push(liquid);
+    } else {
+      const h = w.kind === 'pillar' ? 2.45 : 1.75;
+      const block = new THREE.Mesh(new THREE.BoxGeometry(sw, h, sd), wallMat);
+      block.position.set(cx, h / 2, cz);
+      block.castShadow = true;
+      block.receiveShadow = true;
+      group.add(block);
+
+      if (w.kind === 'pillar' && bp.theme === 'overworld_sky') {
+        const rune = new THREE.Mesh(
+          new THREE.BoxGeometry(sw * 0.25, 0.9, sd + 0.06),
+          new THREE.MeshBasicMaterial({ color: 0xa78bfa }),
+        );
+        rune.position.set(cx, 1.2, cz);
+        group.add(rune);
+      }
+    }
+  }
+
+  // 5. Breach Doorway Arches
+  const doorGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+  const doorDefs: [string, number, number, number, number][] = [];
+  if (bp.doors.N) doorDefs.push(['N', toWorldX(ROOM_PX_W / 2), -rd / 2 + 0.15, 2.8, 0.6]);
+  if (bp.doors.S) doorDefs.push(['S', toWorldX(ROOM_PX_W / 2), rd / 2 - 0.15, 2.8, 0.6]);
+  if (bp.doors.W) doorDefs.push(['W', -rw / 2 + 0.15, toWorldZ(ROOM_PX_H / 2), 0.6, 2.8]);
+  if (bp.doors.E) doorDefs.push(['E', rw / 2 - 0.15, toWorldZ(ROOM_PX_H / 2), 0.6, 2.8]);
+  for (const [, dx, dz, dw, dd] of doorDefs) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.12, dd), doorGlowMat);
+    pad.position.set(dx, 0.06, dz);
+    group.add(pad);
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(dw > dd ? dw + 0.2 : 0.18, 0.9, dd > dw ? dd + 0.2 : 0.18),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.6 }),
+    );
+    frame.position.set(dx, 0.45, dz);
+    frame.visible = false; // subtle floor pad glow keeps sightlines crisp
+    group.add(frame);
+  }
+
+  // 6. Safe Room Pad
+  if (bp.safeRoom) {
+    const sr = bp.safeRoom;
+    const sw = toWorldSize(sr.w);
+    const sd = toWorldSize(sr.h);
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(sw, sd),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.18, side: THREE.DoubleSide }),
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(toWorldX(sr.x + sr.w / 2), 0.025, toWorldZ(sr.y + sr.h / 2));
+    group.add(pad);
+
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(sw, 0.06, sd)),
+      new THREE.LineBasicMaterial({ color: 0x34d399 }),
+    );
+    edges.position.set(toWorldX(sr.x + sr.w / 2), 0.04, toWorldZ(sr.y + sr.h / 2));
+    group.add(edges);
+  }
+
+  // 7. Stairwell Pad
+  let stairRing: THREE.Mesh | null = null;
+  if (bp.stairwell) {
+    const st = bp.stairwell;
+    const r = toWorldSize(st.radius);
+    stairRing = new THREE.Mesh(
+      new THREE.RingGeometry(r * 0.68, r, 32),
+      new THREE.MeshBasicMaterial({ color: 0x64748b, side: THREE.DoubleSide }),
+    );
+    stairRing.rotation.x = -Math.PI / 2;
+    stairRing.position.set(toWorldX(st.x), 0.04, toWorldZ(st.y));
+    group.add(stairRing);
+
+    const inner = new THREE.Mesh(
+      new THREE.CircleGeometry(r * 0.65, 32),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 }),
+    );
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.set(toWorldX(st.x), 0.02, toWorldZ(st.y));
+    group.add(inner);
+  }
+
+  // 8. Floor 4 Employee Portal
+  let portalRing: THREE.Mesh | null = null;
+  if (bp.employeePortal) {
+    const ep = bp.employeePortal;
+    const r = toWorldSize(ep.radius);
+    portalRing = new THREE.Mesh(
+      new THREE.TorusGeometry(r * 0.8, 0.12, 12, 32),
+      new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.2 }),
+    );
+    portalRing.position.set(toWorldX(ep.x), 1.15, toWorldZ(ep.y));
+    group.add(portalRing);
+  }
+
+  return { group, stairRing, portalRing, trackLightGroup, vatBubbles };
+}

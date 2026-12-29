@@ -3,9 +3,10 @@ import type { RoomNodeSummary } from '../types/game';
 interface Props {
   rooms: RoomNodeSummary[];
   currentRoomTitle: string;
+  compact?: boolean;
 }
 
-export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
+export function MinimapHUD({ rooms, currentRoomTitle, compact = false }: Props) {
   const visibleRooms = rooms.filter((r) => r.visited || r.scouted);
 
   const badgeFor = (r: RoomNodeSummary) => {
@@ -22,9 +23,92 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
   };
 
   const posFor = (r: RoomNodeSummary) => ({
-    cx: 34 + r.gx * 64,
-    cy: 24 + r.gy * 44,
+    cx: 38 + r.gx * 54,
+    cy: 64 + (r.gy - 1) * 44,
   });
+
+  if (compact) {
+    // BG3-style Circular Compass Minimap overlay (top-right corner!)
+    return (
+      <div className="bg3-compass-map" title={currentRoomTitle}>
+        <svg viewBox="0 0 240 240" style={{ width: '100%', height: '100%', display: 'block' }}>
+          <defs>
+            <clipPath id="bg3-map-clip">
+              <circle cx="120" cy="120" r="106" />
+            </clipPath>
+          </defs>
+          <circle cx="120" cy="120" r="114" fill="rgba(9, 13, 22, 0.88)" stroke="rgba(217, 164, 65, 0.85)" strokeWidth="3" />
+          <circle cx="120" cy="120" r="106" fill="rgba(13, 18, 28, 0.95)" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+          <g clipPath="url(#bg3-map-clip)" transform="translate(0, 56)">
+            {visibleRooms.map((r) => {
+              const { cx, cy } = posFor(r);
+              return Object.values(r.doors).map((targetId) => {
+                const target = visibleRooms.find((x) => x.id === targetId);
+                if (!target) return null;
+                const { cx: tx, cy: ty } = posFor(target);
+                return (
+                  <line key={`${r.id}-${target.id}`} x1={cx} y1={cy} x2={tx} y2={ty} stroke="rgba(148,163,184,0.38)" strokeWidth={3} />
+                );
+              });
+            })}
+            {visibleRooms.map((r) => {
+              const { cx, cy } = posFor(r);
+              const fill = r.isCurrent
+                ? '#f59e0b'
+                : !r.visited
+                ? '#111827'
+                : r.kind === 'safe_hub'
+                ? '#10b981'
+                : r.kind === 'boss_stairs'
+                ? '#dc2626'
+                : r.kind === 'rescue'
+                ? '#0ea5e9'
+                : r.kind === 'generator'
+                ? '#16a34a'
+                : r.kind === 'circus'
+                ? '#a855f7'
+                : r.kind === 'guild'
+                ? '#eab308'
+                : '#334155';
+              return (
+                <g key={r.id}>
+                  <rect
+                    x={cx - 14}
+                    y={cy - 12}
+                    width={28}
+                    height={24}
+                    rx={5}
+                    fill={fill}
+                    stroke={r.isCurrent ? '#ffffff' : '#64748b'}
+                    strokeWidth={r.isCurrent ? 2 : 1}
+                    strokeDasharray={r.visited ? undefined : '3 2'}
+                  />
+                  <text
+                    x={cx}
+                    y={cy + 4}
+                    textAnchor="middle"
+                    fill={r.isCurrent ? '#090d14' : '#f8fafc'}
+                    fontSize="11"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                  >
+                    {badgeFor(r)}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+          <text x="120" y="19" textAnchor="middle" fill="#fbbf24" fontSize="12" fontFamily="monospace" fontWeight="bold">
+            N
+          </text>
+          <text x="120" y="216" textAnchor="middle" fill="#cbd5e1" fontSize="9.5" fontFamily="monospace">
+            {rooms.filter((r) => r.visited).length}/{rooms.length} SECTORS
+          </text>
+        </svg>
+        <div className="bg3-compass-label">{currentRoomTitle}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="panel-box">
@@ -34,113 +118,35 @@ export function MinimapHUD({ rooms, currentRoomTitle }: Props) {
           {rooms.filter((r) => r.visited).length}/{rooms.length} SECTORS
         </span>
       </div>
-
-      <div
-        style={{
-          fontSize: '0.74rem',
-          fontWeight: 600,
-          color: 'var(--text-primary)',
-          marginBottom: 8,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-        }}
-      >
+      <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {currentRoomTitle}
       </div>
-
       <svg viewBox="0 0 264 138" style={{ width: '100%', height: 'auto', background: 'var(--bg-inset)', borderRadius: 8 }}>
-        {/* Connectors */}
         {visibleRooms.map((r) => {
-          const { cx, cy } = posFor(r);
+          const cx = 34 + r.gx * 64;
+          const cy = 24 + r.gy * 44;
           return Object.values(r.doors).map((targetId) => {
             const target = visibleRooms.find((x) => x.id === targetId);
             if (!target) return null;
-            const { cx: tx, cy: ty } = posFor(target);
             return (
-              <line
-                key={`${r.id}-${target.id}`}
-                x1={cx}
-                y1={cy}
-                x2={tx}
-                y2={ty}
-                stroke="hsl(215, 16%, 30%)"
-                strokeWidth={3}
-              />
+              <line key={`${r.id}-${target.id}`} x1={cx} y1={cy} x2={34 + target.gx * 64} y2={24 + target.gy * 44} stroke="hsl(215, 16%, 30%)" strokeWidth={3} />
             );
           });
         })}
-
-        {/* Room Nodes */}
         {visibleRooms.map((r) => {
-          const { cx, cy } = posFor(r);
-          const fill = r.isCurrent
-            ? 'hsl(38, 94%, 56%)'
-            : !r.visited
-            ? 'hsl(216, 20%, 14%)'
-            : r.kind === 'safe_hub'
-            ? 'hsl(154, 70%, 35%)'
-            : r.kind === 'boss_stairs'
-            ? 'hsl(4, 80%, 48%)'
-            : r.kind === 'rescue'
-            ? 'hsl(190, 75%, 36%)'
-            : r.kind === 'generator'
-            ? 'hsl(120, 55%, 32%)'
-            : r.kind === 'circus'
-            ? 'hsl(280, 55%, 42%)'
-            : r.kind === 'guild'
-            ? 'hsl(45, 75%, 38%)'
-            : 'hsl(215, 18%, 24%)';
-          const textCol = r.isCurrent ? '#090d14' : '#f8fafc';
-
+          const cx = 34 + r.gx * 64;
+          const cy = 24 + r.gy * 44;
+          const fill = r.isCurrent ? 'hsl(38, 94%, 56%)' : !r.visited ? 'hsl(216, 20%, 14%)' : r.kind === 'safe_hub' ? 'hsl(154, 70%, 35%)' : r.kind === 'boss_stairs' ? 'hsl(4, 80%, 48%)' : 'hsl(215, 18%, 24%)';
           return (
             <g key={r.id}>
-              <rect
-                x={cx - 18}
-                y={cy - 14}
-                width={36}
-                height={28}
-                rx={6}
-                fill={fill}
-                stroke={r.isCurrent ? '#fff' : 'hsl(215, 16%, 36%)'}
-                strokeWidth={r.isCurrent ? 2 : 1.2}
-                strokeDasharray={r.visited ? undefined : '3 2'}
-              />
-              <text
-                x={cx}
-                y={cy + 4}
-                textAnchor="middle"
-                fill={textCol}
-                fontSize="12"
-                fontFamily="monospace"
-                fontWeight="bold"
-              >
+              <rect x={cx - 18} y={cy - 14} width={36} height={28} rx={6} fill={fill} stroke={r.isCurrent ? '#fff' : 'hsl(215, 16%, 36%)'} strokeWidth={r.isCurrent ? 2 : 1.2} strokeDasharray={r.visited ? undefined : '3 2'} />
+              <text x={cx} y={cy + 4} textAnchor="middle" fill={r.isCurrent ? '#090d14' : '#f8fafc'} fontSize="12" fontFamily="monospace" fontWeight="bold">
                 {badgeFor(r)}
               </text>
             </g>
           );
         })}
       </svg>
-
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '4px 8px',
-          marginTop: 6,
-          fontSize: '0.64rem',
-          fontFamily: 'var(--font-mono)',
-          color: 'var(--text-muted)',
-        }}
-      >
-        <span>S:Safe</span>
-        <span>R:Rescue</span>
-        <span>G:Guild</span>
-        <span>C:Circus</span>
-        <span>⚡:Gen</span>
-        <span>!:Mini</span>
-        <span>★:Boss</span>
-      </div>
     </div>
   );
 }

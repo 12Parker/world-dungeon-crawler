@@ -6,7 +6,10 @@ import { voiceSynth } from './audio/VoiceSynth';
 import { MinimapHUD } from './components/MinimapHUD';
 import { PortraitAvatar } from './components/PortraitAvatar';
 import { TitlePrologue } from './components/TitlePrologue';
+import { DialogueStage } from './components/DialogueStage';
 import { TouchControlsOverlay } from './components/TouchControlsOverlay';
+import { isWebGL2Available, SceneManager } from './render3d/SceneManager';
+import { buildHaggleCheck, type SkillCheckRequest } from './systems/SkillCheckSystem';
 import { GamepadController } from './input/GamepadController';
 import {
   loadCampaignFromCloud,
@@ -20,6 +23,7 @@ const InventorySkillsModal = lazy(() => import('./components/InventorySkillsModa
 const OdetteTalkShowModal = lazy(() => import('./components/OdetteTalkShowModal').then((m) => ({ default: m.OdetteTalkShowModal })));
 const SafeRoomModal = lazy(() => import('./components/SafeRoomModal').then((m) => ({ default: m.SafeRoomModal })));
 const TransitBoardModal = lazy(() => import('./components/TransitBoardModal').then((m) => ({ default: m.TransitBoardModal })));
+const DiceCheckOverlay = lazy(() => import('./render3d/DiceCheckOverlay').then((m) => ({ default: m.DiceCheckOverlay })));
 import { GameSimulation, type UIStateSnapshot } from './engine/GameSimulation';
 import {
   auth,
@@ -51,6 +55,15 @@ export default function App() {
     typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches,
   );
   const [cloudStatus, setCloudStatus] = useState<string | null>(null);
+  const [render3D, setRender3D] = useState<boolean>(() => isWebGL2Available());
+  const [dialogueOpen, setDialogueOpen] = useState(false);
+  const [activeCheck, setActiveCheck] = useState<SkillCheckRequest | null>(null);
+  const [haggleWon, setHaggleWon] = useState(false);
+  const canvas3DRef = useRef<HTMLCanvasElement | null>(null);
+  const sceneMgrRef = useRef<SceneManager | null>(null);
+  const orbitDragRef = useRef<{ active: boolean; moved: boolean; lastX: number; lastY: number; btn: number }>({
+    active: false, moved: false, lastX: 0, lastY: 0, btn: -1,
+  });
   const gamepadRef = useRef<GamepadController | null>(null);
   if (!gamepadRef.current) gamepadRef.current = new GamepadController();
   const [muted, setMuted] = useState(false);
@@ -119,6 +132,42 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!started || !render3D || !canvas3DRef.current) return;
+    const canvas = canvas3DRef.current;
+    const mgr = new SceneManager(canvas);
+    const applySize = () => mgr.resize(canvas.clientWidth || 1040, canvas.clientHeight || 620);
+    applySize();
+    window.addEventListener('resize', applySize);
+    sceneMgrRef.current = mgr;
+    return () => {
+      window.removeEventListener('resize', applySize);
+      mgr.dispose();
+      sceneMgrRef.current = null;
+    };
+  }, [started, render3D]);
+
+  useEffect(() => {
+    const mgr = sceneMgrRef.current;
+    const sim = simRef.current;
+    if (!mgr || !sim) return;
+    if (dialogueOpen) {
+      const rs = sim.getRenderState();
+      const speakerPos = mgr.getMordecaiWorldPos();
+      const px = (rs.player.x - 520) / 36;
+      const pz = (rs.player.y - 310) / 36;
+      const target = speakerPos.lengthSq() > 0.01 && rs.blueprint.safeRoom
+        ? speakerPos
+        : speakerPos.set(px + 2.4, 0, pz - 1.2);
+      mgr.director.setDialogueFocus(
+        speakerPos.clone().set(px, 0, pz),
+        target,
+      );
+    } else {
+      mgr.director.setOverheadMode();
+    }
+  }, [dialogueOpen]);
+
   const runEnded = Boolean(snap?.gameOverReason || snap?.victoryComplete);
   const runEndedCookbook = Boolean(snap?.stats.cookbookUnlocked);
   useEffect(() => {
@@ -146,7 +195,7 @@ export default function App() {
       last = now;
       const sim = simRef.current!;
 
-      if (!safeRoomOpen && !cookbookOpen && !bagOpen && !transitOpen) {
+      if (!safeRoomOpen && !cookbookOpen && !bagOpen && !transitOpen && !dialogueOpen && !activeCheck) {
         gamepadRef.current?.poll({
           onMove: (mx, my) => sim.setGamepadMove(mx, my),
           onPunch: () => sim.triggerGauntletAttack(),
@@ -165,10 +214,14 @@ export default function App() {
         sim.update(dt);
       }
 
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) sim.render(ctx);
+      if (render3D && sceneMgrRef.current) {
+        sceneMgrRef.current.syncAndRender(sim, dt);
+      } else {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext('2d');
+          if (ctx) sim.render(ctx);
+        }
       }
 
       uiTick += dt;
@@ -181,7 +234,7 @@ export default function App() {
 
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [started, safeRoomOpen, cookbookOpen, bagOpen, transitOpen]);
+  }, [started, render3D, safeRoomOpen, cookbookOpen, bagOpen, transitOpen, dialogueOpen, activeCheck]);
 
   useEffect(() => {
     if (!started) return;
@@ -194,6 +247,19 @@ export default function App() {
         setCookbookOpen(false);
         setBagOpen(false);
         setTransitOpen(false);
+        setDialogueOpen(false);
+        return;
+      }
+      if (e.code === 'BracketLeft' || e.code === 'KeyZ') {
+        sceneMgrRef.current?.director.orbitBy(-0.22);
+        return;
+      }
+      if (e.code === 'BracketRight' || e.code === 'KeyU') {
+        sceneMgrRef.current?.director.orbitBy(0.22);
+        return;
+      }
+      if (e.code === 'Home') {
+        sceneMgrRef.current?.director.resetOrbit();
         return;
       }
       if (e.code === 'KeyM' && sim.floor === 4) {
@@ -333,7 +399,6 @@ export default function App() {
   const secs = String(Math.floor(snap.collapseSeconds % 60)).padStart(2, '0');
   const scores = snap.aiDirector.scores;
   const activeToast = snap.achievements.find((a) => a.id === activeToastId);
-  const currentDialogue = snap.dialogues[0];
 
   return (
     <div className="game-shell">
@@ -423,6 +488,25 @@ export default function App() {
             </button>
           )}
 
+          <button
+            id="btn-toggle-3d"
+            className="btn-ghost"
+            style={{ borderColor: render3D ? 'var(--accent-amber)' : undefined, color: render3D ? 'var(--accent-amber)' : undefined }}
+            onClick={() => {
+              if (!render3D && !isWebGL2Available()) return;
+              setRender3D((v) => !v);
+            }}
+          >
+            {render3D ? '3D BG3 ✓' : '2D Classic'}
+          </button>
+          <button
+            id="btn-open-dialogue"
+            className="btn-ghost"
+            onClick={() => setDialogueOpen(true)}
+            disabled={!snap.dialogues[0]}
+          >
+            Talk
+          </button>
           <button id="btn-cloud-save" className="btn-ghost" onClick={handleCloudSave}>
             {cloudStatus || 'Save Cloud'}
           </button>
@@ -472,32 +556,90 @@ export default function App() {
         </div>
       )}
 
-      <div className="main-stage">
-        <div className="viewport-column">
-          <div className="canvas-frame">
+      <div className={render3D ? 'bg3-stage-wrap' : 'main-stage'}>
+        {render3D ? (
+          <>
             <canvas
-              ref={canvasRef}
-              width={sim.graph.width}
-              height={sim.graph.height}
-              className="game-canvas"
-              onMouseMove={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const scaleX = sim.graph.width / rect.width;
-                const scaleY = sim.graph.height / rect.height;
-                sim.setMouseWorld((e.clientX - rect.left) * scaleX, (e.clientY - rect.top) * scaleY);
+              ref={canvas3DRef}
+              className="bg3-canvas"
+              onWheel={(e) => {
+                e.preventDefault();
+                sceneMgrRef.current?.director.zoomBy(e.deltaY * 0.012);
               }}
-              onMouseDown={(e) => {
-                if (e.button === 0) sim.triggerGauntletAttack();
-                if (e.button === 2) sim.triggerDonutMissiles();
+              onPointerMove={(e) => {
+                const drag = orbitDragRef.current;
+                if (drag.active && sceneMgrRef.current) {
+                  const dx = e.clientX - drag.lastX;
+                  const dy = e.clientY - drag.lastY;
+                  if (Math.hypot(dx, dy) > 2) drag.moved = true;
+                  drag.lastX = e.clientX;
+                  drag.lastY = e.clientY;
+                  sceneMgrRef.current.director.orbitBy(-dx * 0.0085, dy * 0.006);
+                  return;
+                }
+                if (sceneMgrRef.current) {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pt = sceneMgrRef.current.screenToSimXY(e.clientX, e.clientY, rect);
+                  sim.setMouseWorld(pt.x, pt.y);
+                }
+              }}
+              onPointerDown={(e) => {
+                if (e.button === 1 || e.button === 2) {
+                  orbitDragRef.current = { active: true, moved: false, lastX: e.clientX, lastY: e.clientY, btn: e.button };
+                  return;
+                }
+                if (e.button === 0 && !dialogueOpen) {
+                  if (sceneMgrRef.current) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pt = sceneMgrRef.current.screenToSimXY(e.clientX, e.clientY, rect);
+                    sim.setMouseWorld(pt.x, pt.y);
+                  }
+                  sim.triggerGauntletAttack();
+                }
+              }}
+              onPointerUp={() => {
+                const drag = orbitDragRef.current;
+                if (drag.active && drag.btn === 2 && !drag.moved && !dialogueOpen) {
+                  sim.triggerDonutMissiles();
+                }
+                orbitDragRef.current = { active: false, moved: false, lastX: 0, lastY: 0, btn: -1 };
+              }}
+              onPointerLeave={() => {
+                orbitDragRef.current.active = false;
               }}
               onContextMenu={(e) => e.preventDefault()}
             />
+
+            {snap.reflexActive && <div className="bg3-reflex-scan" />}
+
+            {/* Top-Right Circular BG3 Compass Minimap */}
+            <MinimapHUD rooms={snap.roomSummaries} currentRoomTitle={snap.currentRoomTitle} compact />
+
+            {/* Subtle Orbit Controls Hint */}
+            <div
+              style={{
+                position: 'absolute',
+                top: 12,
+                left: 12,
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.64rem',
+                color: 'rgba(226,232,240,0.75)',
+                background: 'rgba(9,13,22,0.78)',
+                border: '1px solid rgba(217,164,65,0.32)',
+                borderRadius: 999,
+                padding: '4px 10px',
+                pointerEvents: 'none',
+                zIndex: 5,
+              }}
+            >
+              Drag R-Click / M-Click / [Z][U]: Orbit • Scroll: Zoom • [Home]: Reset
+            </div>
 
             {snap.collapseRushActive && (
               <div
                 style={{
                   position: 'absolute',
-                  top: 10,
+                  top: 40,
                   left: '50%',
                   transform: 'translateX(-50%)',
                   background: 'rgba(127, 29, 29, 0.92)',
@@ -508,11 +650,10 @@ export default function App() {
                   fontSize: '0.73rem',
                   color: '#fef08a',
                   fontWeight: 700,
-                  pointerEvents: 'none',
-                  zIndex: 4,
+                  zIndex: 6,
                 }}
               >
-                ⚠ COLLAPSE RUSH! Final 60s Gamble — Hit Stairwell for +2 Stat Pts &amp; Platinum Box!
+                ⚠ COLLAPSE RUSH! Final 60s — Hit Stairwell for +2 Stat Pts &amp; Platinum Box!
               </div>
             )}
 
@@ -520,86 +661,161 @@ export default function App() {
               <div
                 style={{
                   position: 'absolute',
-                  top: 12,
+                  top: 44,
                   left: 12,
-                  maxWidth: 290,
+                  maxWidth: 270,
                   background: 'rgba(10, 14, 22, 0.88)',
                   border: '1px solid var(--accent-amber)',
                   borderRadius: 8,
-                  padding: '8px 11px',
+                  padding: '8px 10px',
                   pointerEvents: 'none',
-                  boxShadow: '0 8px 20px rgba(0,0,0,0.45)',
+                  zIndex: 5,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--accent-amber)', fontWeight: 700 }}>
-                  <span>SPONSOR: {snap.activeChallenge.sponsorName.toUpperCase()}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--accent-amber)', fontWeight: 700 }}>
+                  <span>{snap.activeChallenge.sponsorName.toUpperCase()}</span>
                   <span>{Math.ceil(snap.activeChallenge.timeRemaining)}s</span>
                 </div>
-                <div style={{ fontWeight: 700, fontSize: '0.82rem', margin: '2px 0' }}>{snap.activeChallenge.title}</div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: 5 }}>
-                  {snap.activeChallenge.description}
-                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.8rem', margin: '2px 0' }}>{snap.activeChallenge.title}</div>
                 <div className="bar-track" style={{ marginBottom: 4 }}>
-                  <div
-                    className="bar-fill"
-                    style={{
-                      width: `${Math.min(100, (snap.activeChallenge.progress / snap.activeChallenge.target) * 100)}%`,
-                      background: 'var(--accent-amber)',
-                    }}
-                  />
+                  <div className="bar-fill" style={{ width: `${Math.min(100, (snap.activeChallenge.progress / snap.activeChallenge.target) * 100)}%`, background: 'var(--accent-amber)' }} />
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--accent-emerald)' }}>
-                  <span>Progress: {snap.activeChallenge.progress}/{snap.activeChallenge.target}</span>
-                  <span>+{snap.activeChallenge.goldReward}g • {snap.activeChallenge.rewardTier} Box</span>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--accent-emerald)' }}>
+                  {snap.activeChallenge.progress}/{snap.activeChallenge.target} • +{snap.activeChallenge.goldReward}g
                 </div>
-              </div>
-            )}
-
-            {snap.corporatePatchNotice && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 14,
-                  left: 14,
-                  right: 14,
-                  background: 'rgba(69, 10, 10, 0.94)',
-                  border: '1px solid var(--accent-crimson)',
-                  borderRadius: 8,
-                  padding: '9px 12px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                  zIndex: 4,
-                }}
-              >
-                <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: '#fecaca' }}>
-                  {snap.corporatePatchNotice}
-                </span>
-                <button
-                  className="btn-ghost"
-                  style={{ padding: '3px 9px', fontSize: '0.7rem', flexShrink: 0 }}
-                  onClick={() => sim.dismissPatchNotice()}
-                >
-                  Acknowledge
-                </button>
               </div>
             )}
 
             {activeToast && (
-              <div className="achievement-overlay">
+              <div className="achievement-overlay" style={{ zIndex: 9 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-amber)' }}>
                   <span>★ SYSTEM AI BROADCAST</span>
                   <span>+{activeToast.rewardTier.toUpperCase()} BOX</span>
                 </div>
                 <div style={{ fontWeight: 700, fontSize: '0.94rem', margin: '2px 0 4px' }}>{activeToast.title}</div>
-                <div style={{ fontSize: '0.78rem', fontStyle: 'italic', color: 'var(--text-secondary)' }}>
-                  {activeToast.aiSnark}
+                <div style={{ fontSize: '0.78rem', fontStyle: 'italic', color: 'var(--text-secondary)' }}>{activeToast.aiSnark}</div>
+              </div>
+            )}
+
+            {snap.nearbyPrompt && !dialogueOpen && <div className="prompt-toast" style={{ bottom: 108, zIndex: 6 }}>{snap.nearbyPrompt}</div>}
+
+            {/* Bottom-Left Vertical Party Portrait Rail */}
+            {!dialogueOpen && (
+              <div className="bg3-party-rail">
+                <div className="bg3-portrait-card" style={{ cursor: 'pointer' }} onClick={() => setBagOpen(true)}>
+                  <PortraitAvatar id="carl_donut" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700 }}>Carl &amp; Donut (L{snap.stats.level})</div>
+                    <div className="bar-track" style={{ marginTop: 3 }}>
+                      <div className="bar-fill" style={{ width: `${Math.max(0, (snap.stats.hp / snap.stats.maxHp) * 100)}%`, background: 'var(--accent-emerald)' }} />
+                    </div>
+                    <div className="bar-track" style={{ marginTop: 3 }}>
+                      <div className="bar-fill" style={{ width: `${Math.max(0, (snap.stats.mana / snap.stats.maxMana) * 100)}%`, background: 'var(--accent-cyan)' }} />
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: 2 }}>
+                      HP {Math.round(snap.stats.hp)} • WC {Math.round(snap.stats.bladderPct)}%
+                    </div>
+                  </div>
+                </div>
+                {snap.katiaUnlocked && (
+                  <div className="bg3-portrait-card" style={{ padding: '4px 8px', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>Katia [{snap.katiaStance}]</span>
+                    <button className="btn-ghost" style={{ padding: '2px 6px', fontSize: '0.64rem' }} onClick={() => sim.cycleKatiaStance()}>[V]</button>
+                  </div>
+                )}
+                {snap.rescuedSurvivors.length > 0 && (
+                  <button
+                    className="btn-ghost"
+                    disabled={snap.assistCooldown > 0}
+                    style={{ fontSize: '0.68rem', padding: '5px 8px', borderColor: 'var(--accent-emerald)', color: 'var(--accent-emerald)', background: 'rgba(11,15,23,0.9)' }}
+                    onClick={() => sim.triggerAllyAssist()}
+                  >
+                    {snap.assistCooldown > 0 ? `Assist [R] ${Math.ceil(snap.assistCooldown)}s` : `Party Assist [R] (${snap.rescuedSurvivors.length})`}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Bottom-Center Ornate BG3 Tactical Action Tray */}
+            {!dialogueOpen && (
+              <div className="bg3-action-tray">
+                <div className="bg3-tray-row">
+                  <button className="bg3-slot-btn" onClick={() => sim.triggerGauntletAttack()}>
+                    <span className="bg3-slot-key">L-CLK</span>
+                    <span>Jab</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.triggerBarefootStomp()}>
+                    <span className="bg3-slot-key">SPC</span>
+                    <span>Stomp</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.triggerDonutMissiles()}>
+                    <span className="bg3-slot-key">Q/R-CLK</span>
+                    <span>Missiles</span>
+                  </button>
+                  <button className={`bg3-slot-btn ${snap.reflexActive ? 'active-reflex' : ''}`} onClick={() => sim.toggleReflex()}>
+                    <span className="bg3-slot-key" style={{ color: 'var(--accent-cyan)' }}>SHIFT</span>
+                    <span>Reflex</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.lightDynamite()}>
+                    <span className="bg3-slot-key">G</span>
+                    <span>Bomb</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.captureNearestBombToStasis()}>
+                    <span className="bg3-slot-key">F</span>
+                    <span>Snap</span>
+                  </button>
+                  <button className="bg3-slot-btn" disabled={snap.stasisVault.length === 0} onClick={() => sim.throwStasisBomb()}>
+                    <span className="bg3-slot-key">T ({snap.stasisVault.length})</span>
+                    <span>Throw</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.usePotion('phase_step')}>
+                    <span className="bg3-slot-key">[1]</span>
+                    <span>Phase</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.usePotion('troll_blood')}>
+                    <span className="bg3-slot-key">[2]</span>
+                    <span>Regen</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => sim.usePotion('mana_surge')}>
+                    <span className="bg3-slot-key">[3]</span>
+                    <span>Mana</span>
+                  </button>
+                  <button className="bg3-slot-btn" onClick={() => setDialogueOpen(true)}>
+                    <span className="bg3-slot-key">TALK</span>
+                    <span>NPC</span>
+                  </button>
                 </div>
               </div>
             )}
 
-            {snap.nearbyPrompt && <div className="prompt-toast">{snap.nearbyPrompt}</div>}
+            {/* Over-the-Shoulder Cinematic Dialogue Stage */}
+            {dialogueOpen && (
+              <DialogueStage
+                snap={snap}
+                onClose={() => setDialogueOpen(false)}
+                onNextLine={() => {
+                  if (sim.dialogues.length > 1) {
+                    sim.dialogues.shift();
+                    setSnap(sim.getSnapshot());
+                  } else {
+                    setDialogueOpen(false);
+                  }
+                }}
+                onTriggerCheck={(req) => setActiveCheck(req)}
+                onGrantBonus={(gold, viewers, msg) => {
+                  sim.stats.gold += gold;
+                  sim.viewers += viewers;
+                  sim.chatFeed.unshift({ id: `dlgchk-${Date.now()}`, handle: 'SYNDICATE_CHECK', text: msg, highlight: true });
+                  setSnap(sim.getSnapshot());
+                }}
+              />
+            )}
+
+            {touchMode && (
+              <div style={{ position: 'absolute', left: 12, right: 12, bottom: 78, zIndex: 8 }}>
+                <TouchControlsOverlay sim={sim} reflexActive={snap.reflexActive} />
+              </div>
+            )}
 
             {(snap.victoryComplete || snap.gameOverReason) && (
               <div
@@ -614,49 +830,25 @@ export default function App() {
                   padding: 24,
                   textAlign: 'center',
                   gap: 12,
-                  overflowY: 'auto',
+                  zIndex: 20,
                 }}
               >
-                <span className="eyebrow-mono">
-                  {snap.victoryComplete ? 'STAIRWELL TO FLOOR 5 REACHED!' : 'CRAWLER TERMINATED'}
-                </span>
+                <span className="eyebrow-mono">{snap.victoryComplete ? 'STAIRWELL TO FLOOR 5 REACHED!' : 'CRAWLER TERMINATED'}</span>
                 <h2 style={{ margin: 0, fontSize: '1.5rem' }}>
-                  {snap.victoryComplete
-                    ? 'You Survived Floors 1–4 (The Iron Tangle Cleared!)'
-                    : snap.gameOverReason}
+                  {snap.victoryComplete ? 'You Survived Floors 1–4 (The Iron Tangle Cleared!)' : snap.gameOverReason}
                 </h2>
                 <p style={{ maxWidth: 520, color: 'var(--text-secondary)', fontSize: '0.86rem', margin: 0 }}>
-                  Final AI Profile: <strong>{snap.aiDirector.getDominantArchetype().replace('_', ' ')}</strong> • Peak
-                  Viewers: <strong>{snap.viewers.toLocaleString()}</strong>
+                  Final AI Profile: <strong>{snap.aiDirector.getDominantArchetype().replace('_', ' ')}</strong> • Peak Viewers: <strong>{snap.viewers.toLocaleString()}</strong>
                 </p>
-
                 <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
-                  <button
-                    id="btn-save-hall-record"
-                    className="btn-primary"
-                    disabled={runSaved}
-                    onClick={handleSaveRunRecord}
-                  >
-                    {runSaved
-                      ? 'Recorded in Syndicate Hall of Records ✓'
-                      : user
-                      ? 'Publish Crawl to Hall of Records'
-                      : 'Sign in with Google & Record Crawl'}
+                  <button id="btn-save-hall-record" className="btn-primary" disabled={runSaved} onClick={handleSaveRunRecord}>
+                    {runSaved ? 'Recorded ✓' : user ? 'Publish Crawl to Hall of Records' : 'Sign in with Google & Record'}
                   </button>
-                  <button
-                    className="btn-ghost"
-                    onClick={() => {
-                      setRunSaved(false);
-                      sim.loadFloor(snap.floor, false);
-                    }}
-                  >
+                  <button className="btn-ghost" onClick={() => { setRunSaved(false); sim.loadFloor(snap.floor, false); }}>
                     Retry Floor {snap.floor}
                   </button>
-                  <button className="btn-ghost" onClick={() => setStarted(false)}>
-                    Back to Title / Floor Select
-                  </button>
+                  <button className="btn-ghost" onClick={() => setStarted(false)}>Back to Title</button>
                 </div>
-
                 {(runSaveError || (isEmbeddedIframe() && !user)) && (
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                     {runSaveError}{' '}
@@ -670,376 +862,52 @@ export default function App() {
                     </a>
                   </div>
                 )}
-
-                {hallRecords.length > 0 && (
-                  <div className="panel-box" style={{ maxWidth: 460, width: '100%', textAlign: 'left', marginTop: 6 }}>
-                    <div className="panel-title" style={{ marginBottom: 6 }}>
-                      Galactic Hall of Records (Top Broadcast Crawlers)
-                    </div>
-                    {hallRecords.slice(0, 4).map((r) => (
-                      <div
-                        key={r.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: '0.74rem',
-                          fontFamily: 'var(--font-mono)',
-                          padding: '3px 0',
-                        }}
-                      >
-                        <span>
-                          {r.crawlerName} (F{r.floorReached} {r.victory ? '★' : ''})
-                        </span>
-                        <span style={{ color: 'var(--accent-cyan)' }}>{r.peakViewers.toLocaleString()} views</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
-          </div>
-
-          {/* Clickable Tactical Action Hotbar */}
-          <div className="action-hotbar">
-            <button className="hotbar-btn" onClick={() => sim.triggerGauntletAttack()}>
-              <span className="hotbar-key">[L-CLICK] MELEE</span>
-              <span className="hotbar-name">Gauntlet Jab</span>
-            </button>
-
-            <button className="hotbar-btn" onClick={() => sim.triggerBarefootStomp()}>
-              <span className="hotbar-key">[SPACE] BAREFOOT</span>
-              <span className="hotbar-name">Smush Stomp AoE</span>
-            </button>
-
-            <button className="hotbar-btn" onClick={() => sim.triggerDonutMissiles()}>
-              <span className="hotbar-key">[Q / R-CLICK] DONUT</span>
-              <span className="hotbar-name">Magic Missiles</span>
-            </button>
-
-            <button
-              className={`hotbar-btn ${snap.reflexActive ? 'active-reflex' : ''}`}
-              onClick={() => sim.toggleReflex()}
-            >
-              <span className="hotbar-key">[SHIFT / TAB] 0.08x</span>
-              <span className="hotbar-name">{snap.reflexActive ? 'Reflex: ACTIVE' : 'Tactical Reflex'}</span>
-            </button>
-
-            <button className="hotbar-btn" onClick={() => sim.lightDynamite()}>
-              <span className="hotbar-key">[G] 2.2s FUSE</span>
-              <span className="hotbar-name">Light Dynamite</span>
-            </button>
-
-            <button className="hotbar-btn" onClick={() => sim.captureNearestBombToStasis()}>
-              <span className="hotbar-key">[F] FREEZE FUSE</span>
-              <span className="hotbar-name">Snap to Stasis</span>
-            </button>
-
-            <button
-              className="hotbar-btn"
-              disabled={snap.stasisVault.length === 0}
-              onClick={() => sim.throwStasisBomb()}
-            >
-              <span className="hotbar-key">[T] STASIS ({snap.stasisVault.length})</span>
-              <span className="hotbar-name">
-                {snap.stasisVault[0] ? snap.stasisVault[0].label.slice(0, 18) : 'Vault Empty'}
-              </span>
-            </button>
-
-            {snap.katiaUnlocked ? (
-              <button className="hotbar-btn" onClick={() => sim.cycleKatiaStance()}>
-                <span className="hotbar-key" style={{ color: 'var(--accent-cyan)' }}>
-                  [V] KATIA MORPH
-                </span>
-                <span className="hotbar-name">Stance: {snap.katiaStance}</span>
-              </button>
-            ) : (
-              <button className="hotbar-btn" onClick={() => sim.violateHallwaySanitation()}>
-                <span className="hotbar-key" style={{ color: 'var(--accent-crimson)' }}>
-                  [X] SANITATION
-                </span>
-                <span className="hotbar-name">Break WC Rule (!)</span>
-              </button>
-            )}
-          </div>
-
-          {touchMode && <TouchControlsOverlay sim={sim} reflexActive={snap.reflexActive} />}
-
-          {currentDialogue && (
-            <div className="dialogue-bar">
-              <PortraitAvatar id={currentDialogue.portrait} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.73rem', fontFamily: 'var(--font-mono)' }}>
-                  <strong style={{ color: 'var(--accent-amber)' }}>{currentDialogue.speaker}</strong>
-                  <span style={{ color: 'var(--text-muted)' }}>// {currentDialogue.roleTag}</span>
-                </div>
-                <p style={{ margin: '3px 0 0', fontSize: '0.83rem', color: 'var(--text-primary)', lineHeight: 1.4 }}>
-                  {currentDialogue.text}
-                </p>
-              </div>
-              {snap.dialogues.length > 1 && (
-                <button
-                  className="btn-ghost"
-                  onClick={() => {
-                    sim.dialogues.shift();
-                    setSnap(sim.getSnapshot());
+          </>
+        ) : (
+          /* Classic 2D Canvas Fallback */
+          <>
+            <div className="viewport-column">
+              <div className="canvas-frame">
+                <canvas
+                  ref={canvasRef}
+                  width={1040}
+                  height={620}
+                  className="game-canvas"
+                  onMouseMove={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    sim.setMouseWorld((e.clientX - rect.left) * (1040 / rect.width), (e.clientY - rect.top) * (620 / rect.height));
                   }}
-                >
-                  Next ({snap.dialogues.length - 1})
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Right Sidebar: Minimap + Party Vitals + Live AI Behavioral Observer */}
-        <aside className="side-panel">
-          <MinimapHUD rooms={snap.roomSummaries} currentRoomTitle={snap.currentRoomTitle} />
-
-          <div className="panel-box">
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
-              <PortraitAvatar id="carl_donut" />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                  Carl &amp; Donut (Lvl {snap.stats.level})
-                </div>
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
-                  {snap.stats.selectedClass
-                    ? `${snap.stats.selectedRace} • ${snap.stats.selectedClass}`
-                    : 'Classless Tutorial Survivor (Unlocks F3)'}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: '0.74rem', fontFamily: 'var(--font-mono)' }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                  <span>HP</span>
-                  <span>
-                    {Math.round(snap.stats.hp)} / {snap.stats.maxHp}
-                  </span>
-                </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill"
-                    style={{
-                      width: `${Math.max(0, (snap.stats.hp / snap.stats.maxHp) * 100)}%`,
-                      background: 'var(--accent-emerald)',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                  <span>DONUT MANA</span>
-                  <span>
-                    {Math.round(snap.stats.mana)} / {snap.stats.maxMana}
-                  </span>
-                </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill"
-                    style={{
-                      width: `${Math.max(0, (snap.stats.mana / snap.stats.maxMana) * 100)}%`,
-                      background: 'var(--accent-cyan)',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                  <span style={{ color: snap.stats.bladderPct > 75 ? 'var(--accent-crimson)' : undefined }}>
-                    SANITATION / BLADDER
-                  </span>
-                  <span>{Math.round(snap.stats.bladderPct)}%</span>
-                </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill"
-                    style={{
-                      width: `${snap.stats.bladderPct}%`,
-                      background: snap.stats.bladderPct > 75 ? 'var(--accent-crimson)' : 'var(--accent-amber)',
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Hotkey Potion Belt + Active Meal Buff */}
-            <div style={{ marginTop: 9, paddingTop: 8, borderTop: '1px solid var(--line-subtle)' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                {(
-                  [
-                    ['phase_step', '[1] Phase', 'potion_phase_step'],
-                    ['troll_blood', '[2] Regen', 'potion_troll_blood'],
-                    ['mana_surge', '[3] Mana', 'potion_mana_surge'],
-                  ] as const
-                ).map(([effect, label, itemId]) => {
-                  const count = snap.inventory.find((i) => i.id === itemId)?.count ?? 0;
-                  return (
-                    <button
-                      key={effect}
-                      className="btn-ghost"
-                      disabled={count <= 0}
-                      style={{ padding: '4px 3px', fontSize: '0.67rem', fontFamily: 'var(--font-mono)' }}
-                      onClick={() => sim.usePotion(effect)}
-                    >
-                      {label} ({count})
-                    </button>
-                  );
-                })}
-              </div>
-              {snap.stats.activeMealBuff && (
-                <div style={{ marginTop: 5, fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-emerald)' }}>
-                  Meal: {snap.stats.activeMealBuff.name}
-                </div>
-              )}
-              {snap.stats.phaseStepTimer > 0 && (
-                <div style={{ marginTop: 2, fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-cyan)' }}>
-                  Phase-Step: {snap.stats.phaseStepTimer.toFixed(1)}s
-                </div>
-              )}
-              {snap.stats.trollRegenTimer > 0 && (
-                <div style={{ marginTop: 2, fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-emerald)' }}>
-                  Troll-Blood: {snap.stats.trollRegenTimer.toFixed(1)}s
-                </div>
-              )}
-            </div>
-
-            {/* Phase 5: Rescued Survivors Party Assist + Floor Set-Piece Status */}
-            {(snap.rescuedSurvivors.length > 0 || snap.floor === 3 || snap.floor === 4) && (
-              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line-subtle)', fontSize: '0.72rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {snap.rescuedSurvivors.length > 0 && (
-                  <button
-                    className="btn-ghost"
-                    disabled={snap.assistCooldown > 0}
-                    style={{ padding: '4px 8px', fontSize: '0.7rem', borderColor: 'var(--accent-emerald)', color: 'var(--accent-emerald)' }}
-                    onClick={() => sim.triggerAllyAssist()}
-                  >
-                    {snap.assistCooldown > 0
-                      ? `Party Assist [R] (${Math.ceil(snap.assistCooldown)}s)`
-                      : `Call Party Assist [R] (${snap.rescuedSurvivors.length} Saved)`}
-                  </button>
-                )}
-                {snap.floor === 3 && (
-                  <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)', fontSize: '0.68rem' }}>
-                    Dark Circus Clues: {snap.circusCluesFound}/3 {snap.circusCluesFound >= 2 ? '• Doomsday +2s!' : ''}
-                  </div>
-                )}
-                {snap.floor === 4 && (
-                  <div style={{ fontFamily: 'var(--font-mono)', color: snap.generatorsDestroyed >= snap.generatorsTotal ? 'var(--accent-emerald)' : 'var(--accent-cyan)', fontSize: '0.68rem' }}>
-                    Generators: {snap.generatorsDestroyed}/{snap.generatorsTotal} • Board: {snap.deductionSolved ? 'SOLVED' : 'Press [M]'}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {snap.katiaUnlocked && (
-              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line-subtle)', fontSize: '0.73rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>
-                    <strong>Katia Morph:</strong> {snap.katiaStance}
-                  </span>
-                  <button className="btn-ghost" style={{ padding: '3px 8px', fontSize: '0.7rem' }} onClick={() => sim.cycleKatiaStance()}>
-                    Cycle [V]
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', gap: 5, marginTop: 10, flexWrap: 'wrap' }}>
-              {([1, 2, 3, 4] as FloorNumber[]).map((f) => (
-                <button
-                  key={f}
-                  className="btn-ghost"
-                  style={{
-                    padding: '4px 8px',
-                    fontSize: '0.72rem',
-                    borderColor: snap.floor === f ? 'var(--accent-amber)' : undefined,
+                  onMouseDown={(e) => {
+                    if (e.button === 0) sim.triggerGauntletAttack();
+                    if (e.button === 2) sim.triggerDonutMissiles();
                   }}
-                  onClick={() => {
-                    setRunSaved(false);
-                    sim.loadFloor(f, false);
-                  }}
-                >
-                  F{f}
-                </button>
-              ))}
+                  onContextMenu={(e) => e.preventDefault()}
+                />
+                {snap.nearbyPrompt && <div className="prompt-toast">{snap.nearbyPrompt}</div>}
+              </div>
+              {touchMode && <TouchControlsOverlay sim={sim} reflexActive={snap.reflexActive} />}
             </div>
-          </div>
-
-          <div className="panel-box">
-            <div className="panel-header">
-              <span className="panel-title">System AI Behavioral Observer</span>
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.68rem',
-                  color: 'var(--accent-amber)',
-                  fontWeight: 700,
-                }}
-              >
-                {snap.aiDirector.personality.replace('_', ' ')}
-              </span>
-            </div>
-
-            {(
-              [
-                ['Barefoot Fetish Favor', scores.footFetishFavor, 'var(--accent-amber)'],
-                ['Anarchist / Stasis Exploit', scores.anarchistAffinity, 'var(--accent-crimson)'],
-                ['Princess Posse Star Power', scores.royalStarPower, 'var(--accent-cyan)'],
-                ['Packrat Hoarder Greed', scores.hoarderGreed, 'var(--accent-emerald)'],
-              ] as const
-            ).map(([label, val, col]) => (
-              <div className="ai-meter-row" key={label}>
-                <div className="ai-meter-labels">
-                  <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{val}%</span>
+            <aside className="side-panel">
+              <MinimapHUD rooms={snap.roomSummaries} currentRoomTitle={snap.currentRoomTitle} />
+              <div className="panel-box">
+                <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 6 }}>Carl &amp; Donut (Lvl {snap.stats.level})</div>
+                <div className="bar-track" style={{ marginBottom: 4 }}>
+                  <div className="bar-fill" style={{ width: `${(snap.stats.hp / snap.stats.maxHp) * 100}%`, background: 'var(--accent-emerald)' }} />
                 </div>
                 <div className="bar-track">
-                  <div className="bar-fill" style={{ width: `${val}%`, background: col }} />
+                  <div className="bar-fill" style={{ width: `${(snap.stats.mana / snap.stats.maxMana) * 100}%`, background: 'var(--accent-cyan)' }} />
+                </div>
+                <div style={{ display: 'flex', gap: 5, marginTop: 8, flexWrap: 'wrap' }}>
+                  {([1, 2, 3, 4] as FloorNumber[]).map((f) => (
+                    <button key={f} className="btn-ghost" style={{ padding: '4px 8px', fontSize: '0.72rem' }} onClick={() => sim.loadFloor(f, false)}>F{f}</button>
+                  ))}
                 </div>
               </div>
-            ))}
-
-            <div style={{ marginTop: 8 }}>
-              <span className="panel-title" style={{ display: 'block', marginBottom: 4 }}>
-                Live AI Playstyle Mutations
-              </span>
-              {snap.aiDirector.mutations.filter((m) => m.active).length === 0 ? (
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                  Observing your habits across rooms...
-                </div>
-              ) : (
-                snap.aiDirector.mutations
-                  .filter((m) => m.active)
-                  .map((m) => (
-                    <div key={m.id} className="mutation-tag">
-                      <div style={{ fontWeight: 700, color: 'var(--accent-amber)' }}>{m.name}</div>
-                      <div style={{ color: 'var(--accent-emerald)' }}>{m.bonusText}</div>
-                    </div>
-                  ))
-              )}
-            </div>
-          </div>
-
-          <div className="panel-box">
-            <div className="panel-header">
-              <span className="panel-title">Galactic Tunnel Feed</span>
-              <span style={{ fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
-                ZEV ONLINE
-              </span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 110, overflowY: 'auto', fontSize: '0.72rem', fontFamily: 'var(--font-mono)' }}>
-              {snap.chatFeed.slice(0, 6).map((c) => (
-                <div key={c.id} style={{ color: c.highlight ? 'var(--accent-amber)' : 'var(--text-secondary)' }}>
-                  <strong>[{c.handle}]:</strong> {c.text}
-                </div>
-              ))}
-            </div>
-          </div>
-        </aside>
+            </aside>
+          </>
+        )}
       </div>
 
       <Suspense fallback={null}>
@@ -1060,6 +928,18 @@ export default function App() {
           onBuyShopItem={(id) => sim.buyShopItem(id)}
           onCraftAlchemy={(id) => sim.craftAlchemy(id)}
           onCraftSapper={(id) => sim.craftSapper(id)}
+          haggleActive={haggleWon}
+          onHaggle={() =>
+            setActiveCheck(
+              buildHaggleCheck(snap, (res) => {
+                if (res.success) {
+                  setHaggleWon(true);
+                  sim.stats.gold += res.criticalSuccess ? 50 : 25;
+                  setSnap(sim.getSnapshot());
+                }
+              }),
+            )
+          }
         />
       )}
 
@@ -1097,6 +977,10 @@ export default function App() {
 
       {cookbookOpen && (
         <CookbookModal showrunnerScanning={snap.showrunnerScanning} onClose={() => setCookbookOpen(false)} />
+      )}
+
+      {activeCheck && (
+        <DiceCheckOverlay request={activeCheck} onClose={() => setActiveCheck(null)} />
       )}
       </Suspense>
     </div>

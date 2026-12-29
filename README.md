@@ -15,7 +15,8 @@ A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl
 - **Bopca Diner, Vendors & Crafting Benches:** Spend Gold on floor-duration Bopca meals, neutral Borant vending, alignment-unlocked **Desperado Club** / **Club Vanquisher** merchants, **Mordecai's Alchemy Bench**, and **Carl's Sapper Table**.
 - **System AI Director 2.0:** 36 behavioral achievement triggers, adaptive loot boxes, dynamic playstyle mutations, anti-camping ambushes, covert *Dungeon Anarchist's Cookbook*, and live mid-combat **Sponsor Challenges**.
 - **Branching Quests, 9-Room Floors & Iron Tangle Puzzle (Phase 5):** All 4 floors now feature 9-room 4x3 fog-of-war maps with **Meadow Lark survivor rescues** (Imani, Elle, Brandon & Chris, Guild Master Vex, Abyss Line-4 Crawlers) unlocking `[R]` cooperative assists; the **6-Hour Stairwell Gamble / Collapse Rush** on Floors 1–2; a 3-clue **Dark Circus** chain extending the Floor 3 Doomsday fuse; **Ghoul Generators** and an interactive **Transit Line Deduction Board** (`[M]`) on Floor 4; plus **Odette Highlight Reels** and **coded 90s-sitcom Zev cipher chats**.
-- **Cloud Saves, Heirloom Mode, Community Voting & Polish (Phase 6):** Owner-only cloud campaign saves (`crawler_saves/{uid}`), **Roguelite Heirloom Mode** (inheriting *Cookbook* access + a Memorial Box after a run ends), atomic `.toSet()` UID-verified *Cookbook* upvoting, **Live Galactic Broadcast Ticker**, hardened **5/5 Firestore rules**, lazy-loaded modal code-splitting (211 kB main chunk), **HTML5 Gamepad API** support, and toggleable mobile/tablet touch controls.
+- **Cloud Saves, Heirloom Mode, Community Voting & Polish (Phase 6):** Owner-only cloud campaign saves (`crawler_saves/{uid}`), **Roguelite Heirloom Mode** (inheriting *Cookbook* access + a Memorial Box after a run ends), atomic `.toSet()` UID-verified *Cookbook* upvoting, **Live Galactic Broadcast Ticker**, hardened **5/5 Firestore rules**, lazy-loaded modal code-splitting, **HTML5 Gamepad API** support, and toggleable mobile/tablet touch controls.
+- **v2.0 BG3-Style 3D Edition (Phases 7–11):** Unified **Three.js WebGL2** PBR 3D dungeon world extruded directly from our 9-room blueprints with **free-orbit camera** (Middle/Right drag, `[Z]`/`[U]`, Scroll zoom, `[Home]` reset), **Option A drop-in `.glb` loader** (`public/models/`) with articulated procedural PBR fallback rigs, **live gear sockets** on Carl & Donut, **BG3 circular compass minimap + vertical party portraits + ornate bottom action tray**, **3D drag-to-spin pedestal Character Sheet** (`[I]`), **over-the-shoulder cinematic 3D dialogue stage** (`Talk`), and **tumbling 3D metallic Syndicate d20 skill checks** (dialogue, puzzles & merchant haggling — keeping combat pure Tactical Reflex!). Includes a `3D BG3 / 2D Classic` fallback toggle.
 - **Cloud Persistence:** Firebase Auth (Google Sign-In) + Firestore (`cookbook_notes`, `crawler_runs`, `crawler_saves`), served from Google Cloud Run.
 
 ## Controls
@@ -23,9 +24,11 @@ A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl
 | Action | Key / Mouse |
 | --- | --- |
 | Move | `WASD` / Arrow Keys |
+| Free-Orbit 3D Camera (BG3 Style) | Drag Middle/Right Click or `[Z]`/`[U]` / `[`/`]` |
+| Camera Zoom / Reset Orbit | Mouse Wheel / `Home` |
 | Gauntlet Jab | Left Click |
 | Barefoot Smush Stomp AoE | `Space` |
-| Donut Magic Missiles | `Q` / Right Click |
+| Donut Magic Missiles | `Q` / Short Right Click |
 | Mongo Pounce / Open Safe Room | `E` |
 | Tactical Reflex (0.08x Time) | Hold `Shift` / `Tab` |
 | Light Dynamite (2.2s fuse) | `G` |
@@ -36,7 +39,8 @@ A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl
 | Transit Line Deduction Board (F4) | `M` |
 | Sanitation Violation (F1–F2) | `X` |
 | Potion Belt (Phase / Regen / Mana) | `1` / `2` / `3` |
-| Spatial Inventory & Skills | `I` |
+| 3D Character Sheet, Bag & Skills | `I` |
+| Over-the-Shoulder NPC Dialogue | `Talk` button |
 | Anarchist's Cookbook (once unlocked) | `C` |
 
 ## Tech Stack

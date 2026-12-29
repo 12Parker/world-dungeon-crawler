@@ -24,6 +24,8 @@ interface Props {
   onBuyShopItem: (itemId: string) => { ok: boolean; msg: string };
   onCraftAlchemy: (recipeId: string) => { ok: boolean; msg: string };
   onCraftSapper: (recipeId: string) => { ok: boolean; msg: string };
+  onHaggle?: () => void;
+  haggleActive?: boolean;
 }
 
 export function SafeRoomModal({
@@ -39,6 +41,8 @@ export function SafeRoomModal({
   onBuyShopItem,
   onCraftAlchemy,
   onCraftSapper,
+  onHaggle,
+  haggleActive,
 }: Props) {
   const [tab, setTab] = useState<'sanctuary' | 'diner' | 'crafting'>('sanctuary');
   const [lastUnboxed, setLastUnboxed] = useState<GearItem | null>(null);
@@ -306,9 +310,21 @@ export function SafeRoomModal({
             <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
               <div className="panel-header">
                 <span className="panel-title">Borant Vending &amp; Alignment Club Merchants</span>
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                  Tattoo: {snap.stats.clubTattoo.toUpperCase()}
-                </span>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  {onHaggle && (
+                    <button
+                      className="btn-ghost"
+                      disabled={haggleActive}
+                      style={{ padding: '3px 9px', fontSize: '0.68rem', borderColor: haggleActive ? 'var(--accent-emerald)' : 'var(--accent-amber)', color: haggleActive ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}
+                      onClick={onHaggle}
+                    >
+                      {haggleActive ? 'Haggle Won! (-25% Cashback ✓)' : '🎲 Haggle [CHA DC 12]'}
+                    </button>
+                  )}
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                    Tattoo: {snap.stats.clubTattoo.toUpperCase()}
+                  </span>
+                </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 {SHOP_ITEMS.map((item) => {

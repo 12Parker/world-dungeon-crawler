@@ -2347,6 +2347,36 @@ export class GameSimulation {
     this.onStateSync();
   }
 
+  public getRenderState() {
+    return {
+      floor: this.floor,
+      roomId: this.currentRoomId,
+      blueprint: this.currentRoom.blueprint,
+      stairwellOpen: this.isStairwellUnlocked(),
+      portalUnlocked: this.portalUnlockedOnF4,
+      reflexActive: this.reflexActive,
+      screenShake: this.screenShake,
+      animTime: this.animTime,
+      player: { ...this.player, moving: this.playerMoving, hurtFlash: this.playerHurtFlash },
+      mongo: { ...this.mongo, facing: this.mongoFacing },
+      katia: { ...this.katia },
+      elle: { ...this.elle },
+      stats: this.stats,
+      equippedSlots: new Set(this.equippedGear.map((g) => g.slot)),
+      enemies: this.enemies,
+      barrels: this.currentRoom.barrels,
+      junk: this.currentRoom.junk,
+      bombs: this.liveBombs,
+      projectiles: this.projectiles,
+      blastRings: this.blastRings,
+      survivorRescued: this.currentRoom.survivorRescued,
+      clueCollected: this.currentRoom.clueCollected,
+      generatorHp: this.currentRoom.generatorHp,
+      generatorMaxHp: this.currentRoom.generatorMaxHp,
+      inSafeRoom: this.isInSafeRoom(),
+    };
+  }
+
   public getSnapshot(): UIStateSnapshot {
     const obj = FLOOR_OBJECTIVES[this.floor];
     return {

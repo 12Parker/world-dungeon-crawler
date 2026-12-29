@@ -10,6 +10,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              name: 'three-vendor',
+              test: /node_modules[\\/]three/,
+              priority: 25,
+            },
+            {
               name: 'firebase-vendor',
               test: /node_modules[\\/](firebase|@firebase)/,
               priority: 20,

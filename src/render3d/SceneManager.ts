@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import type { GameSimulation } from '../engine/GameSimulation';
 import { CameraDirector } from './CameraDirector';
-import { AnimRigController, normalizeModel, sharedAssetLoader, tintModel } from './AssetLoader';
+import { AnimRigController, normalizeModel, sharedAssetLoader } from './AssetLoader';
 import {
   createCarlRig3D,
+  createDonutRig3D,
   createSurvivorRig3D,
   createElleRig3D,
   createEnemyMesh3D,
@@ -21,13 +22,18 @@ import {
 import { buildRoom3D, ROOM_PX_H, ROOM_PX_W, toWorldSize, toWorldX, toWorldZ, type BuiltRoomVisuals } from './FloorSceneBuilder';
 import { ProceduralPBRTextures } from './ProceduralPBRTextures';
 
+let cachedWebGL2: boolean | null = null;
 export function isWebGL2Available(): boolean {
+  if (cachedWebGL2 !== null) return cachedWebGL2;
   try {
     const c = document.createElement('canvas');
-    return Boolean(window.WebGL2RenderingContext && c.getContext('webgl2'));
+    const gl = window.WebGL2RenderingContext ? c.getContext('webgl2') : null;
+    cachedWebGL2 = Boolean(gl);
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
-    return false;
+    cachedWebGL2 = false;
   }
+  return cachedWebGL2;
 }
 
 export class SceneManager {
@@ -38,6 +44,8 @@ export class SceneManager {
 
   private pbr = new ProceduralPBRTextures();
   private carl: CarlRig3D;
+  private donut: THREE.Group;
+  private donutPos = new THREE.Vector3(-0.9, 0, 0.5);
   private mongo: THREE.Group;
   private katia: ReturnType<typeof createKatiaRig3D>;
   private elle: ReturnType<typeof createElleRig3D>;
@@ -71,16 +79,16 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.28;
 
     this.camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.2, 120);
-    this.scene.background = new THREE.Color(0x0b0f17);
-    this.scene.fog = new THREE.FogExp2(0x0b0f17, 0.022);
+    this.scene.background = new THREE.Color(0x131110);
+    this.scene.fog = new THREE.FogExp2(0x131110, 0.014);
 
-    this.ambientLight = new THREE.HemisphereLight(0xa5b4fc, 0x26211c, 0.82);
+    this.ambientLight = new THREE.HemisphereLight(0xdbeafe, 0x3b2d22, 1.02);
     this.scene.add(this.ambientLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xffe7c2, 1.35);
+    this.keyLight = new THREE.DirectionalLight(0xffdfb0, 1.65);
     this.keyLight.position.set(12, 22, 10);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
@@ -92,15 +100,18 @@ export class SceneManager {
     this.keyLight.shadow.camera.bottom = -15;
     this.scene.add(this.keyLight);
 
-    this.playerLight = new THREE.PointLight(0xfde68a, 16, 16, 1.6);
+    this.playerLight = new THREE.PointLight(0xffd28a, 18, 18, 1.5);
     this.playerLight.position.set(0, 3.2, 0);
     this.scene.add(this.playerLight);
 
     this.scene.add(this.telegraphGroup, this.ringGroup);
 
-    // Core rigs
+    // Core bespoke Blender 4.0 rigs
     this.carl = createCarlRig3D(this.pbr);
     this.scene.add(this.carl.root);
+
+    this.donut = createDonutRig3D();
+    this.scene.add(this.donut);
 
     this.mongo = createMongoRig3D();
     this.scene.add(this.mongo);
@@ -177,12 +188,12 @@ export class SceneManager {
       this.roomBuilt = buildRoom3D(rs.blueprint, this.pbr);
       this.scene.add(this.roomBuilt.group);
 
-      // Update atmosphere per floor
-      const fogColors = { 1: 0x0b0e14, 2: 0x111012, 3: 0x091124, 4: 0x070a10 };
+      // Update atmosphere per floor (Floor 1 warm torchlit stone matching the mockup!)
+      const fogColors = { 1: 0x131110, 2: 0x141214, 3: 0x0b1326, 4: 0x090c12 };
       const bg = fogColors[rs.floor];
       this.scene.background = new THREE.Color(bg);
       (this.scene.fog as THREE.FogExp2).color.setHex(bg);
-      this.ambientLight.intensity = rs.floor === 3 ? 1.05 : rs.floor === 2 ? 0.92 : 0.78;
+      this.ambientLight.intensity = rs.floor === 3 ? 1.12 : rs.floor === 2 ? 1.02 : 1.04;
 
       // Show Mordecai standing inside Safe Rooms!
       if (rs.blueprint.safeRoom) {
@@ -218,10 +229,10 @@ export class SceneManager {
     }
     for (let i = 0; i < (this.roomBuilt?.torchLights.length ?? 0); i++) {
       const tl = this.roomBuilt!.torchLights[i];
-      tl.intensity = 8.5 + Math.sin(t * 11 + i * 2.3) * 1.6 + Math.sin(t * 23 + i) * 0.6;
+      tl.intensity = 13.5 + Math.sin(t * 11 + i * 2.3) * 2.0 + Math.sin(t * 23 + i) * 0.8;
     }
 
-    // 1. Update Carl & Donut (live gear sockets!)
+    // 1. Update Carl (live gear sockets + bespoke Blender 4.0 skeletal animations!)
     const px = toWorldX(rs.player.x);
     const pz = toWorldZ(rs.player.y);
     this.carl.root.position.set(px, 0, pz);
@@ -242,8 +253,22 @@ export class SceneManager {
         this.carl.glbHolder.rotation.x = rs.player.attackAnim > 0 ? 0.22 : 0;
       }
     }
-    this.carl.donutTail.rotation.z = Math.sin(t * 5) * 0.32;
-    this.carl.donut.position.y = 1.56 + Math.sin(t * 3) * 0.04;
+
+    // 1b. Princess Donut trots on the dungeon floor beside Carl's left-rear flank!
+    const sideAngle = rs.player.facingAngle + Math.PI * 0.72;
+    const targetDX = px + Math.cos(sideAngle) * 1.05;
+    const targetDZ = pz + Math.sin(sideAngle) * 1.05;
+    const dLerp = 1 - Math.exp(-6.5 * dt);
+    this.donutPos.x += (targetDX - this.donutPos.x) * dLerp;
+    this.donutPos.z += (targetDZ - this.donutPos.z) * dLerp;
+    const dDist = Math.hypot(targetDX - this.donutPos.x, targetDZ - this.donutPos.z);
+    this.donut.position.set(this.donutPos.x, 0, this.donutPos.z);
+    this.donut.rotation.y = -rs.player.facingAngle + Math.PI / 2;
+    const dAnim = this.donut.userData.anim as AnimRigController | undefined;
+    if (dAnim) {
+      dAnim.setState(dDist > 0.18 || rs.player.moving ? 'move' : 'idle');
+      dAnim.update(dt);
+    }
 
     this.carl.jacket.visible = rs.equippedSlots.has('jacket') || rs.stats.level >= 1;
     this.carl.gauntlets.forEach((m) => (m.visible = rs.equippedSlots.has('hands') || rs.stats.level >= 1));
@@ -255,7 +280,7 @@ export class SceneManager {
     ringMat.color.setHex(rs.stats.phaseStepTimer > 0 ? 0x22d3ee : rs.stats.trollRegenTimer > 0 ? 0x34d399 : rs.stats.bootsEquipped ? 0x64748b : 0xf59e0b);
 
     this.playerLight.position.set(px, 3.1, pz);
-    this.playerLight.color.setHex(rs.reflexActive ? 0x67e8f9 : 0xfde68a);
+    this.playerLight.color.setHex(rs.reflexActive ? 0x67e8f9 : 0xffd28a);
 
     // Mordecai subtly faces Carl + plays idle clip
     if (this.mordecai.visible) {
@@ -379,9 +404,10 @@ export class SceneManager {
         const tel = e.activeTelegraph;
         const pct = Math.min(1, tel.elapsed / tel.duration);
         if (tel.pattern === 'charge_lane') {
+          const planeGeo = new THREE.PlaneGeometry(toWorldSize(280), toWorldSize(68));
           const lane = new THREE.Mesh(
-            new THREE.PlaneGeometry(toWorldSize(280), toWorldSize(68)),
-            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.25 + pct * 0.3, side: THREE.DoubleSide }),
+            planeGeo,
+            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.24 + pct * 0.28, side: THREE.DoubleSide }),
           );
           lane.rotation.x = -Math.PI / 2;
           lane.rotation.z = -tel.angle;
@@ -390,6 +416,11 @@ export class SceneManager {
             0.05,
             toWorldZ(e.y) + Math.sin(tel.angle) * toWorldSize(140),
           );
+          const laneBorder = new THREE.LineSegments(
+            new THREE.EdgesGeometry(planeGeo),
+            new THREE.LineBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.92 }),
+          );
+          lane.add(laneBorder);
           this.telegraphGroup.add(lane);
         } else {
           const rad = tel.pattern === 'tentacle_cross' ? 145 : tel.pattern === 'arcane_nova' ? 135 : 125;
@@ -397,11 +428,17 @@ export class SceneManager {
           const tz = tel.pattern === 'amalgam_leap' ? toWorldZ(tel.targetY) : toWorldZ(e.y);
           const disc = new THREE.Mesh(
             new THREE.CircleGeometry(toWorldSize(rad) * pct, 32),
-            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.32, side: THREE.DoubleSide }),
+            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.30, side: THREE.DoubleSide }),
           );
           disc.rotation.x = -Math.PI / 2;
           disc.position.set(tx, 0.05, tz);
-          this.telegraphGroup.add(disc);
+          const rim = new THREE.Mesh(
+            new THREE.RingGeometry(toWorldSize(rad) * 0.94, toWorldSize(rad), 40),
+            new THREE.MeshBasicMaterial({ color: 0xff5a5a, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+          );
+          rim.rotation.x = -Math.PI / 2;
+          rim.position.set(tx, 0.055, tz);
+          this.telegraphGroup.add(disc, rim);
         }
       }
     }
@@ -429,7 +466,6 @@ export class SceneManager {
         this.scene.add(holder);
         sharedAssetLoader.loadGLB('prop_barrel').then((res) => {
           if (!res) return;
-          tintModel(res.scene, 0xdc2626, 0.52);
           const norm = normalizeModel(res.scene, 1.0);
           holder.remove(fallback);
           holder.add(norm);

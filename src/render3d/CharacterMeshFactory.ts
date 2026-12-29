@@ -248,11 +248,7 @@ export function createCarlRig3D(pbr: ProceduralPBRTextures): CarlRig3D {
   auraRing.position.y = 0.03;
   root.add(auraRing);
 
-  // Bespoke sculpted Princess Donut perched near Carl's shoulder
-  const { donut, tail: donutTail } = createSculptedDonut3D();
-  donut.position.set(0.46, 1.56, -0.1);
-  bodyPivot.add(donut);
-
+  // Bespoke Princess Donut now walks on the dungeon floor via createDonutRig3D()
   const rig: CarlRig3D = {
     root,
     bodyPivot,
@@ -269,29 +265,16 @@ export function createCarlRig3D(pbr: ProceduralPBRTextures): CarlRig3D {
     kneepads,
     conductorHat,
     auraRing,
-    donut,
-    donutTail,
+    donut: new THREE.Group(),
+    donutTail: new THREE.Group(),
     anim: null,
     hasGLB: false,
   };
+  conductorHat.position.set(0, 1.92, 0);
 
-  // Upgrade to CC0 Quaternius barefoot Beach.glb with Carl's iconic heart-patterned boxers!
+  // Load bespoke Blender 4.0 Carl (open leather jacket, heart boxers, sapper gauntlets, bare feet!)
   sharedAssetLoader.loadGLB('carl').then((res) => {
     if (!res) return;
-    res.scene.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      const swap = (mat: THREE.Material): THREE.Material => {
-        if (mat.name === 'Red_Dark' && mat instanceof THREE.MeshStandardMaterial) {
-          const boxerCopy = mat.clone();
-          boxerCopy.color.setHex(0xffffff);
-          boxerCopy.map = pbr.getBoxersTexture();
-          boxerCopy.needsUpdate = true;
-          return boxerCopy;
-        }
-        return mat;
-      };
-      obj.material = Array.isArray(obj.material) ? obj.material.map(swap) : swap(obj.material);
-    });
     const norm = normalizeModel(res.scene, 1.88);
     glbHolder.clear();
     glbHolder.add(norm);
@@ -306,6 +289,25 @@ export function createCarlRig3D(pbr: ProceduralPBRTextures): CarlRig3D {
   return rig;
 }
 
+/** Standalone bespoke Blender 4.0 Princess Donut companion rig walking alongside Carl. */
+export function createDonutRig3D(): THREE.Group {
+  const g = new THREE.Group();
+  const { donut: fallback } = createSculptedDonut3D();
+  fallback.position.y = 0.22;
+  g.add(fallback);
+
+  sharedAssetLoader.loadGLB('donut').then((res) => {
+    if (!res) return;
+    const norm = normalizeModel(res.scene, 0.58);
+    g.remove(fallback);
+    g.add(norm);
+    if (res.animations.length > 0) {
+      g.userData.anim = new AnimRigController(res.scene, res.animations);
+    }
+  });
+  return g;
+}
+
 export function createMongoRig3D(): THREE.Group {
   const g = new THREE.Group();
   const placeholder = new THREE.Mesh(
@@ -315,19 +317,10 @@ export function createMongoRig3D(): THREE.Group {
   placeholder.position.y = 0.45;
   g.add(placeholder);
 
-  // Red spiked collar stays visible around Mongo
-  const collar = new THREE.Mesh(
-    new THREE.TorusGeometry(0.16, 0.032, 6, 12),
-    new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 }),
-  );
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 0.66, 0.34);
-  g.add(collar);
-
+  // Bespoke Blender 4.0 Mongo includes his hand-painted teal scales & snugly fitted spiked collar!
   sharedAssetLoader.loadGLB('mongo').then((res) => {
     if (!res) return;
-    tintModel(res.scene, 0x14b8a6, 0.55);
-    const norm = normalizeModel(res.scene, 1.08);
+    const norm = normalizeModel(res.scene, 1.28);
     g.remove(placeholder);
     g.add(norm);
     if (res.animations.length > 0) {
@@ -434,15 +427,10 @@ export function createMordecaiRig3D(): THREE.Group {
   placeholder.position.y = 0.55;
   g.add(placeholder);
 
-  // Brass ledger & gold spectacles props stay anchored to Mordecai
-  const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.2 });
-  const book = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.08), gold);
-  book.position.set(0.32, 0.78, 0.28);
-  g.add(book);
-
+  // Bespoke Blender 4.0 upright rat-kin mentor includes waistcoat, spectacles, quill & Guild Ledger!
   sharedAssetLoader.loadGLB('mordecai').then((res) => {
     if (!res) return;
-    const norm = normalizeModel(res.scene, 1.18);
+    const norm = normalizeModel(res.scene, 1.32);
     g.remove(placeholder);
     g.add(norm);
     if (res.animations.length > 0) {
@@ -489,13 +477,13 @@ interface EnemyGLBSpec {
 }
 
 const ENEMY_GLB_MAP: Record<string, EnemyGLBSpec> = {
-  goblin: { key: 'goblin', height: 1.32, tint: 0x6ea843, tintStrength: 0.6 },
+  goblin: { key: 'goblin', height: 1.24 },
   meth_llama: { key: 'meth_llama', height: 1.65, tint: 0xd49b4b, tintStrength: 0.25 },
   revup_cultist: { key: 'revup_cultist', height: 1.74, tint: 0x45b5a8, tintStrength: 0.45 },
   bonker: { key: 'bonker', height: 1.98, tint: 0x9c7853, tintStrength: 0.22 },
   ruin_stalker: { key: 'ruin_stalker', height: 1.85, tint: 0x5889c4, tintStrength: 0.45 },
   shock_chomper: { key: 'shock_chomper', height: 0.96, tint: 0x38b6d6, tintStrength: 0.5 },
-  gobdozer_boss: { key: 'gobdozer_boss', height: 2.35, tint: 0xd96528, tintStrength: 0.35 },
+  gobdozer_boss: { key: 'gobdozer_boss', height: 2.35 },
   magister_boss: { key: 'magister_boss', height: 2.48, tint: 0x8b5cf6, tintStrength: 0.3 },
   hoarder_miniboss: { key: 'bonker', height: 2.25, tint: 0xa38252, tintStrength: 0.4 },
   juicer_miniboss: { key: 'bonker', height: 2.32, tint: 0xe07a38, tintStrength: 0.42 },
@@ -601,16 +589,7 @@ export function createEnemyMesh3D(
     g.remove(placeholder);
     g.add(norm);
 
-    if (kind === 'gobdozer_boss') {
-      // Attach gleaming steel bulldozer blade onto front of Tank2!
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(2.6, 0.65, 0.25),
-        new THREE.MeshStandardMaterial({ color: 0xa8a29e, metalness: 0.85, roughness: 0.28 }),
-      );
-      blade.position.set(0, 0.35, 1.55);
-      blade.castShadow = true;
-      g.add(blade);
-    } else if (kind === 'magister_boss') {
+    if (kind === 'magister_boss') {
       const cryMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x9333ea, emissiveIntensity: 0.95 });
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;

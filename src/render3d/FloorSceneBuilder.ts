@@ -228,8 +228,8 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     if (dir === 'N' || dir === 'E' || dir === 'W') {
       const tx = dir === 'N' ? dx - 2.1 : dx;
       const tz = dir === 'N' ? dz + 0.55 : dz - 2.0;
-      const tLight = new THREE.PointLight(0xfbbf24, 9, 10, 1.8);
-      tLight.position.set(tx, 2.0, tz);
+      const tLight = new THREE.PointLight(0xffae42, 14, 13, 1.65);
+      tLight.position.set(tx, 2.05, tz);
       group.add(tLight);
       torchLights.push(tLight);
       sharedAssetLoader.loadGLB('prop_torch').then((res) => {
@@ -241,27 +241,45 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     }
   }
 
-  // 6. Safe Room Pad
+  // Always place 2 warm torches on the north wall of Floor 1 rooms for cohesive torchlit stone mood
+  if (bp.theme === 'cinderblock') {
+    for (const offset of [-6.8, 6.8]) {
+      const tx = offset;
+      const tz = -rd / 2 + 0.48;
+      const tLight = new THREE.PointLight(0xffae42, 15, 14, 1.6);
+      tLight.position.set(tx, 2.1, tz);
+      group.add(tLight);
+      torchLights.push(tLight);
+      sharedAssetLoader.loadGLB('prop_torch').then((res) => {
+        if (!res) return;
+        const norm = normalizeModel(res.scene, 1.55);
+        norm.position.set(tx, 0.45, tz);
+        group.add(norm);
+      });
+    }
+  }
+
+  // 6. Safe Room Pad (subtle border so beveled stone flagstones stay crisp!)
   if (bp.safeRoom) {
     const sr = bp.safeRoom;
     const sw = toWorldSize(sr.w);
     const sd = toWorldSize(sr.h);
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(sw, sd),
-      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.18, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: 0xd9a441, transparent: true, opacity: 0.08, side: THREE.DoubleSide }),
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(toWorldX(sr.x + sr.w / 2), 0.025, toWorldZ(sr.y + sr.h / 2));
     group.add(pad);
 
     const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(sw, 0.06, sd)),
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(sw, 0.05, sd)),
       new THREE.LineBasicMaterial({ color: 0x34d399 }),
     );
-    edges.position.set(toWorldX(sr.x + sr.w / 2), 0.04, toWorldZ(sr.y + sr.h / 2));
+    edges.position.set(toWorldX(sr.x + sr.w / 2), 0.035, toWorldZ(sr.y + sr.h / 2));
     group.add(edges);
-    const tLight = new THREE.PointLight(0x34d399, 8, 9, 1.8);
-    tLight.position.set(toWorldX(sr.x + sr.w * 0.5), 2.2, toWorldZ(sr.y + sr.h * 0.5));
+    const tLight = new THREE.PointLight(0xffd28a, 14, 12, 1.6);
+    tLight.position.set(toWorldX(sr.x + sr.w * 0.5), 2.4, toWorldZ(sr.y + sr.h * 0.5));
     group.add(tLight);
     sharedAssetLoader.loadGLB('prop_table').then((res) => {
       if (!res) return;

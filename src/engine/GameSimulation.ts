@@ -4,6 +4,17 @@ import { drawCarl, drawElle, drawEnemy, drawKatia, drawMongo } from '../graphics
 import { LightingEngine, type PointLight } from '../graphics/LightingEngine';
 import { TileRenderer } from '../graphics/TileRenderer';
 import { FLOOR_INTRO_DIALOGUES, FLOOR_OBJECTIVES } from '../story/StorylineData';
+import {
+  ALCHEMY_RECIPES,
+  BOPCA_MEALS,
+  EMPTY_FLASK_ID,
+  GOBLIN_POWDER_ID,
+  isShopItemUnlocked,
+  SAPPER_RECIPES,
+  SHOP_ITEMS,
+} from '../systems/CraftingAndMerchants';
+import { InventorySystem } from '../systems/InventorySystem';
+import { SkillTreeSystem } from '../systems/SkillTreeSystem';
 import type {
   AchievementAlert,
   ClubTattoo,
@@ -12,11 +23,17 @@ import type {
   DoorDirection,
   FloorNumber,
   GearItem,
+  InventoryEntry,
   KatiaMorphStance,
   LootBox,
   OdetteChoice,
+  PotionEffect,
   RoomNodeSummary,
+  SkillId,
+  SkillProgress,
+  SponsorChallenge,
   StasisBombSnapshot,
+  StasisHazardKind,
   TunnelChatLine,
 } from '../types/game';
 import {
@@ -60,6 +77,7 @@ interface LiveEnemy {
   color: string;
   hitFlash: number;
   chillTimer: number;
+  throwCd: number;
 }
 
 interface RuntimeRoomState {
@@ -83,6 +101,9 @@ interface LiveBomb {
   blastRadius: number;
   damage: number;
   isDoomsday?: boolean;
+  kind?: StasisHazardKind;
+  isEnemyThrown?: boolean;
+  temperatureC?: number;
 }
 
 interface Projectile {
@@ -95,6 +116,8 @@ interface Projectile {
   color: string;
   homing: boolean;
   life: number;
+  fromEnemy?: boolean;
+  capturable?: boolean;
 }
 
 interface FloatingText {
@@ -143,10 +166,17 @@ export interface UIStateSnapshot {
   victoryComplete: boolean;
   gameOverReason: string | null;
   showrunnerScanning: boolean;
+  skills: SkillProgress[];
+  inventory: InventoryEntry[];
+  activeChallenge: SponsorChallenge | null;
+  corporatePatchNotice: string | null;
 }
 
 export class GameSimulation {
   public ai = new SystemAIDirector();
+  public skills = new SkillTreeSystem();
+  public inventory = new InventorySystem();
+  public corporatePatchNotice: string | null = null;
   public floor: FloorNumber = 1;
   public graph: FloorGraphBlueprint = generateFloorGraph(1, false);
   public rooms = new Map<string, RuntimeRoomState>();
@@ -172,6 +202,7 @@ export class GameSimulation {
     mana: 85,
     maxMana: 85,
     bladderPct: 16,
+    gold: 60,
     selectedRace: null,
     selectedClass: null,
     clubTattoo: 'none',
@@ -179,6 +210,10 @@ export class GameSimulation {
     conductorHatEquipped: false,
     cookbookUnlocked: false,
     personalSpaceLevel: 0,
+    liquidPatchApplied: false,
+    activeMealBuff: null,
+    phaseStepTimer: 0,
+    trollRegenTimer: 0,
   };
 
   public collapseSeconds = 320;
@@ -249,6 +284,9 @@ export class GameSimulation {
   public loadFloor(floor: FloorNumber, fullReset = false): void {
     if (fullReset) {
       this.ai.reset();
+      this.skills.reset();
+      this.inventory.reset();
+      this.corporatePatchNotice = null;
       this.stats = {
         level: 1,
         xp: 0,
@@ -264,6 +302,7 @@ export class GameSimulation {
         mana: 85,
         maxMana: 85,
         bladderPct: 16,
+        gold: 60,
         selectedRace: null,
         selectedClass: null,
         clubTattoo: 'none',
@@ -271,6 +310,10 @@ export class GameSimulation {
         conductorHatEquipped: false,
         cookbookUnlocked: false,
         personalSpaceLevel: 0,
+        liquidPatchApplied: false,
+        activeMealBuff: null,
+        phaseStepTimer: 0,
+        trollRegenTimer: 0,
       };
       this.stasisVault = [
         {
@@ -279,6 +322,8 @@ export class GameSimulation {
           fuseRemainingMs: 350,
           blastRadius: 105,
           damage: 95,
+          kind: 'dynamite',
+          temperatureC: 410,
         },
       ];
       this.lootBoxes = [
@@ -294,6 +339,13 @@ export class GameSimulation {
 
     this.floor = floor;
     this.pendingOdetteNextFloor = null;
+    if (!fullReset && this.stats.activeMealBuff) {
+      if (this.stats.activeMealBuff.manaBonus > 0) {
+        this.stats.maxMana = Math.max(85, this.stats.maxMana - this.stats.activeMealBuff.manaBonus);
+        this.stats.mana = Math.min(this.stats.mana, this.stats.maxMana);
+      }
+      this.stats.activeMealBuff = null;
+    }
     const spawnExtraBarrels = this.ai.scores.anarchistAffinity >= 35;
     this.graph = generateFloorGraph(floor, spawnExtraBarrels);
     this.collapseSeconds = FLOOR_OBJECTIVES[floor].collapseSecondsTotal;
@@ -317,6 +369,7 @@ export class GameSimulation {
           phase2Triggered: false,
           hitFlash: 0,
           chillTimer: 0,
+          throwCd: 2.8 + Math.random() * 2.4,
         })),
         junk: [...bp.junk],
         barrels: [...bp.barrels],
@@ -341,11 +394,27 @@ export class GameSimulation {
       this.pushChat('SYSTEM', 'Received [Train Conductor’s Souvenir Hat]! Auto-equipped for Stop #436 Portal.', true);
     }
 
+    if (floor >= 3 && !this.stats.liquidPatchApplied) {
+      this.stats.liquidPatchApplied = true;
+      this.corporatePatchNotice =
+        'BORANT CORPORATE PATCH v4.12: Loose unbottled flammable liquids can no longer be snapped into infinite inventory stasis! Acquire Empty Glass Flasks to store volatile moonshine barrels.';
+      this.pushChat('BORANT_LEGAL', 'PATCH v4.12 LIVE: Unbottled liquid stasis exploit disabled! Bring Empty Glass Flasks.', true);
+    }
+
     if (floor === 3 && !this.stats.selectedClass) {
       this.floor3NeedsSelection = true;
     }
 
     this.dialogues = [...FLOOR_INTRO_DIALOGUES[floor]];
+    if (floor === 3 && this.corporatePatchNotice) {
+      this.dialogues.unshift({
+        id: 'patch-v412',
+        speaker: 'SYSTEM AI',
+        roleTag: 'BORANT PATCH v4.12',
+        portrait: 'system_ai',
+        text: this.corporatePatchNotice,
+      });
+    }
     this.onStateSync();
   }
 
@@ -391,6 +460,7 @@ export class GameSimulation {
     const next = order[(order.indexOf(this.katia.stance) + 1) % order.length];
     this.katia.stance = next;
     this.ai.telemetry.katiaStanceSwaps = (this.ai.telemetry.katiaStanceSwaps ?? 0) + 1;
+    this.grantSkillXp('armor_mass_control', 14);
     soundEngine.playStasisSnap();
     this.floatingTexts.push({
       x: this.katia.x,
@@ -412,6 +482,7 @@ export class GameSimulation {
     const sponsorBox = this.ai.mintAdaptiveBox('Fan-Voted', `Odette Talk Show (${choice.rewardArchetype})`, choice.rewardArchetype);
     this.lootBoxes.unshift(sponsorBox);
     this.evaluateAI();
+    this.grantSkillXp('crowd_work', 32);
     this.pushChat('ODETTE_TV', choice.odetteReaction, true);
     this.loadFloor(nextFloor, false);
   }
@@ -428,6 +499,9 @@ export class GameSimulation {
       if (k === 'keyt') this.throwStasisBomb();
       if (k === 'keyv') this.cycleKatiaStance();
       if (k === 'keyx') this.violateHallwaySanitation();
+      if (k === 'digit1') this.usePotion('phase_step');
+      if (k === 'digit2') this.usePotion('troll_blood');
+      if (k === 'digit3') this.usePotion('mana_surge');
     } else {
       this.keys.delete(k);
       if (k === 'shiftleft' || k === 'shiftright') this.toggleReflex(false);
@@ -478,7 +552,9 @@ export class GameSimulation {
     const hitY = this.player.y + Math.sin(angle) * 32;
 
     const gearAtk = this.equippedGear.reduce((s, g) => s + (g.atkBonus ?? 0), 0);
-    const dmg = Math.round(22 + this.stats.str * 1.45 + gearAtk);
+    const mealAtk = this.stats.activeMealBuff?.atkBonus ?? 0;
+    const skillBon = this.skills.getBonuses();
+    const dmg = Math.round((22 + this.stats.str * 1.45 + gearAtk + mealAtk) * skillBon.meleeCritMult);
 
     let hitAny = false;
     for (const e of [...this.enemies]) {
@@ -490,6 +566,7 @@ export class GameSimulation {
     if (hitAny) {
       this.ai.telemetry.gauntletHits++;
       this.ai.telemetry.passiveIdleSeconds = 0;
+      this.grantSkillXp('foot_pugilism', this.stats.bootsEquipped ? 5 : 10);
     }
   }
 
@@ -504,10 +581,12 @@ export class GameSimulation {
     this.ai.telemetry.stompAttempts++;
     this.ai.telemetry.passiveIdleSeconds = 0;
 
+    const skillBon = this.skills.getBonuses();
     const barefootBonus = !this.stats.bootsEquipped ? 1.38 : 0.85;
     const classBonus = this.stats.selectedClass === 'Shoeless Pit-Crusher' ? 1.45 : 1.0;
-    const radius = Math.round(82 * classBonus);
-    const baseDmg = Math.round((30 + this.stats.str * 1.6) * barefootBonus);
+    const mealAtk = this.stats.activeMealBuff?.atkBonus ?? 0;
+    const radius = Math.round(82 * classBonus * skillBon.stompRadiusMult);
+    const baseDmg = Math.round((30 + this.stats.str * 1.6 + mealAtk) * barefootBonus * skillBon.meleeCritMult);
 
     this.blastRings.push({
       x: this.player.x,
@@ -516,19 +595,37 @@ export class GameSimulation {
       life: 1,
       color: this.stats.bootsEquipped ? '#94a3b8' : '#f59e0b',
     });
+    if (skillBon.doubleStompWave) {
+      this.blastRings.push({
+        x: this.player.x,
+        y: this.player.y,
+        maxR: Math.round(radius * 1.35),
+        life: 1,
+        color: '#fde047',
+      });
+    }
 
+    let stompHits = 0;
     for (const e of [...this.enemies]) {
       if (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= radius + e.radius) {
         const execMult = e.hp < e.maxHp * 0.35 ? 1.65 : 1.0;
-        this.damageEnemy(e, Math.round(baseDmg * execMult), 'stomp');
+        const waveMult = skillBon.doubleStompWave ? 1.45 : 1.0;
+        this.damageEnemy(e, Math.round(baseDmg * execMult * waveMult), 'stomp');
+        if (skillBon.stompStunSec > 0 && !e.isRageElemental) {
+          e.chillTimer = Math.max(e.chillTimer, skillBon.stompStunSec);
+        }
+        stompHits++;
       }
     }
+    this.grantSkillXp('foot_pugilism', (this.stats.bootsEquipped ? 6 : 12) + stompHits * 6);
     this.evaluateAI();
   }
 
   public triggerDonutMissiles(): void {
     if (this.missileCd > 0 || this.gameOverReason || this.victoryComplete || this.pendingOdetteNextFloor) return;
-    const manaCost = this.stats.selectedClass === 'Compensated Anarchist' ? 18 : 14;
+    const skillBon = this.skills.getBonuses();
+    const baseMana = this.stats.selectedClass === 'Compensated Anarchist' ? 18 : 14;
+    const manaCost = Math.max(6, Math.round(baseMana * (1 - skillBon.missileManaDiscount)));
     if (this.stats.mana < manaCost) return;
 
     this.stats.mana -= manaCost;
@@ -537,11 +634,13 @@ export class GameSimulation {
 
     this.ai.telemetry.donutMissileCasts++;
     this.ai.telemetry.passiveIdleSeconds = 0;
+    this.grantSkillXp('magic_missile', 11);
 
     const gearExtra = this.equippedGear.reduce((s, g) => s + (g.extraMissiles ?? 0), 0);
     const posseExtra = this.ai.scores.royalStarPower >= 35 ? 1 : 0;
     const classExtra = this.stats.selectedClass === 'Royal Court Handler & Showman' ? 2 : 0;
-    const count = 2 + gearExtra + posseExtra + classExtra;
+    const count = 2 + gearExtra + posseExtra + classExtra + skillBon.extraMissiles;
+    const dmg = Math.round((19 + this.stats.cha * 0.9 * skillBon.chaScaleMult + this.stats.int * 0.8) * skillBon.missileDmgMult);
 
     for (let i = 0; i < count; i++) {
       const spread = (i - (count - 1) / 2) * 0.32;
@@ -552,7 +651,7 @@ export class GameSimulation {
         y: this.player.y - 12,
         vx: Math.cos(baseAngle) * 330,
         vy: Math.sin(baseAngle) * 330,
-        damage: Math.round(19 + this.stats.cha * 0.9 + this.stats.int * 0.8),
+        damage: dmg,
         color: '#38bdf8',
         homing: true,
         life: 2.4,
@@ -574,7 +673,8 @@ export class GameSimulation {
     this.ai.telemetry.mongoPounces++;
     soundEngine.playPunch();
     this.floatingTexts.push({ x: target.x, y: target.y - 24, text: 'MONGO REND!', color: '#f59e0b', life: 0.9 });
-    this.damageEnemy(target, Math.round(34 + this.stats.cha * 0.8), 'mongo');
+    this.grantSkillXp('crowd_work', 9);
+    this.damageEnemy(target, Math.round(34 + this.stats.cha * 0.8 * this.skills.getBonuses().chaScaleMult), 'mongo');
     this.evaluateAI();
   }
 
@@ -585,6 +685,8 @@ export class GameSimulation {
     this.ai.telemetry.passiveIdleSeconds = 0;
 
     const angle = Math.atan2(this.mouseWorld.y - this.player.y, this.mouseWorld.x - this.player.x);
+    const skillBon = this.skills.getBonuses();
+    this.grantSkillXp('explosives_handling', 10);
     const gearRad = this.equippedGear.reduce((s, g) => s + (g.bombRadiusBonus ?? 0), 0);
     this.liveBombs.push({
       id: `bomb-${this.idSeq++}`,
@@ -595,8 +697,10 @@ export class GameSimulation {
       vy: Math.sin(angle) * 95,
       fuseMs: 2200,
       maxFuseMs: 2200,
-      blastRadius: 108 + gearRad,
-      damage: Math.round(90 + this.stats.int * 1.8),
+      blastRadius: Math.round((108 + gearRad) * skillBon.bombRadiusMult),
+      damage: Math.round((90 + this.stats.int * 1.8) * skillBon.bombDamageMult),
+      kind: 'dynamite',
+      temperatureC: 420,
     });
     this.floatingTexts.push({
       x: this.player.x,
@@ -608,45 +712,169 @@ export class GameSimulation {
   }
 
   public captureNearestBombToStasis(): void {
-    if (this.liveBombs.length === 0) return;
-    const sorted = [...this.liveBombs].sort(
-      (a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y)
-    );
-    const target = sorted[0];
-    if (Math.hypot(target.x - this.player.x, target.y - this.player.y) > 175) {
-      this.floatingTexts.push({ x: this.player.x, y: this.player.y - 24, text: 'TOO FAR TO STASIS!', color: '#ef4444', life: 0.8 });
+    const skillBon = this.skills.getBonuses();
+    const reach = 175 + skillBon.stasisGrabBonusPx;
+
+    // 1. Live bombs (including enemy-thrown goblin grenades & Doomsday Core)
+    const nearbyBombs = [...this.liveBombs]
+      .filter((b) => Math.hypot(b.x - this.player.x, b.y - this.player.y) <= reach)
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y));
+
+    if (nearbyBombs.length > 0) {
+      const target = nearbyBombs[0];
+      this.liveBombs = this.liveBombs.filter((b) => b.id !== target.id);
+      soundEngine.playStasisSnap();
+
+      const stasisBonus = this.ai.scores.anarchistAffinity >= 28 ? 1.35 : 1.15;
+      const caughtDmgMult = target.isEnemyThrown ? skillBon.hazardCaptureDmgMult : 1;
+      const preservedFuse = Math.max(80, Math.round(target.fuseMs + skillBon.stasisFuseCushionMs));
+      const baseLabel = target.isDoomsday
+        ? '★ DOOMSDAY BLAST'
+        : target.isEnemyThrown
+        ? 'Caught Goblin Grenade'
+        : target.label || 'Stasis Dynamite';
+
+      this.stasisVault.unshift({
+        id: target.id,
+        label: `${baseLabel} (${(target.fuseMs / 1000).toFixed(2)}s)`,
+        fuseRemainingMs: preservedFuse,
+        blastRadius: Math.round(target.blastRadius * stasisBonus),
+        damage: Math.round(target.damage * stasisBonus * caughtDmgMult * (target.isEnemyThrown ? 2.4 : 1)),
+        isDoomsday: target.isDoomsday,
+        kind: target.kind ?? (target.isDoomsday ? 'doomsday' : target.isEnemyThrown ? 'goblin_grenade' : 'dynamite'),
+        capturedFromEnemy: Boolean(target.isEnemyThrown),
+        temperatureC: target.temperatureC ?? (target.isDoomsday ? 1850 : 440),
+        preservedVx: Math.round(target.vx),
+        preservedVy: Math.round(target.vy),
+      });
+
+      this.ai.telemetry.stasisCaptures++;
+      if (target.fuseMs < this.ai.telemetry.closestFuseCaptureMs) {
+        this.ai.telemetry.closestFuseCaptureMs = Math.round(target.fuseMs);
+      }
+      this.grantSkillXp('trap_disarming', target.isEnemyThrown ? 28 : 16);
+      this.grantSkillXp('explosives_handling', 10);
+      if (skillBon.hazardCaptureMana > 0) this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + skillBon.hazardCaptureMana);
+      if (skillBon.hazardCaptureHeal > 0) this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + skillBon.hazardCaptureHeal);
+
+      this.bumpChallenge('stasis_captures', 1);
+      if (target.isEnemyThrown) {
+        this.ai.telemetry.enemyHazardsCaught++;
+        this.bumpChallenge('hazard_catches', 1);
+      }
+
+      const mult = skillBon.viewerAndGoldMult;
+      this.viewers += Math.round((target.isDoomsday ? 950000 : target.isEnemyThrown ? 145000 : 85000) * mult);
+      this.favorites += Math.round((target.isDoomsday ? 74000 : 6200) * mult);
+
+      this.floatingTexts.push({
+        x: this.player.x,
+        y: this.player.y - 30,
+        text: target.isEnemyThrown ? `CAUGHT GRENADE @ ${(target.fuseMs / 1000).toFixed(2)}s!` : `FROZEN AT ${(target.fuseMs / 1000).toFixed(2)}s!`,
+        color: '#22d3ee',
+        life: 1.3,
+      });
+      this.evaluateAI();
+      this.onStateSync();
       return;
     }
 
-    this.liveBombs = this.liveBombs.filter((b) => b.id !== target.id);
-    soundEngine.playStasisSnap();
+    // 2. Capturable enemy arcane orbs mid-flight!
+    const nearbyOrbs = this.projectiles
+      .filter((p) => p.fromEnemy && p.capturable && Math.hypot(p.x - this.player.x, p.y - this.player.y) <= reach)
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y));
 
-    const stasisBonus = this.ai.scores.anarchistAffinity >= 28 ? 1.35 : 1.15;
-    this.stasisVault.unshift({
-      id: target.id,
-      label: `${target.isDoomsday ? '★ DOOMSDAY BLAST' : 'Stasis Dynamite'} (${(target.fuseMs / 1000).toFixed(2)}s)`,
-      fuseRemainingMs: Math.max(80, Math.round(target.fuseMs)),
-      blastRadius: Math.round(target.blastRadius * stasisBonus),
-      damage: Math.round(target.damage * stasisBonus),
-      isDoomsday: target.isDoomsday,
-    });
-
-    this.ai.telemetry.stasisCaptures++;
-    if (target.fuseMs < this.ai.telemetry.closestFuseCaptureMs) {
-      this.ai.telemetry.closestFuseCaptureMs = Math.round(target.fuseMs);
+    if (nearbyOrbs.length > 0) {
+      const orb = nearbyOrbs[0];
+      this.projectiles = this.projectiles.filter((p) => p.id !== orb.id);
+      soundEngine.playStasisSnap();
+      this.stasisVault.unshift({
+        id: orb.id,
+        label: 'Caught Arcane Orb (0.45s)',
+        fuseRemainingMs: 450 + skillBon.stasisFuseCushionMs,
+        blastRadius: 120,
+        damage: Math.round(145 * skillBon.hazardCaptureDmgMult),
+        kind: 'arcane_orb',
+        capturedFromEnemy: true,
+        temperatureC: 640,
+        preservedVx: Math.round(orb.vx),
+        preservedVy: Math.round(orb.vy),
+      });
+      this.ai.telemetry.stasisCaptures++;
+      this.ai.telemetry.enemyHazardsCaught++;
+      this.grantSkillXp('trap_disarming', 26);
+      if (skillBon.hazardCaptureMana > 0) this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + skillBon.hazardCaptureMana);
+      if (skillBon.hazardCaptureHeal > 0) this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + skillBon.hazardCaptureHeal);
+      this.bumpChallenge('stasis_captures', 1);
+      this.bumpChallenge('hazard_catches', 1);
+      this.viewers += Math.round(130000 * skillBon.viewerAndGoldMult);
+      this.floatingTexts.push({
+        x: this.player.x,
+        y: this.player.y - 30,
+        text: 'ARCANE ORB POCKETED!',
+        color: '#c084fc',
+        life: 1.3,
+      });
+      this.evaluateAI();
+      this.onStateSync();
+      return;
     }
-    this.viewers += target.isDoomsday ? 950000 : 85000;
-    this.favorites += target.isDoomsday ? 74000 : 6200;
 
-    this.floatingTexts.push({
-      x: this.player.x,
-      y: this.player.y - 30,
-      text: `FROZEN AT ${(target.fuseMs / 1000).toFixed(2)}s!`,
-      color: '#22d3ee',
-      life: 1.3,
-    });
-    this.evaluateAI();
-    this.onStateSync();
+    // 3. Volatile moonshine/TNT barrels (subject to Borant Patch v4.12 on Floor 3+!)
+    const barrels = this.currentRoom.barrels;
+    let bestIdx = -1;
+    let bestDist = reach;
+    for (let i = 0; i < barrels.length; i++) {
+      const d = Math.hypot(barrels[i].x - this.player.x, barrels[i].y - this.player.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      const perm = this.inventory.canStoreLiquidHazard(this.stats.liquidPatchApplied);
+      if (!perm.allowed) {
+        this.ai.telemetry.liquidViolations++;
+        soundEngine.playAlarm();
+        this.floatingTexts.push({
+          x: this.player.x,
+          y: this.player.y - 28,
+          text: 'BORANT PATCH: NEED EMPTY FLASK!',
+          color: '#ef4444',
+          life: 1.5,
+        });
+        this.evaluateAI();
+        this.onStateSync();
+        return;
+      }
+      const [br] = barrels.splice(bestIdx, 1);
+      soundEngine.playStasisSnap();
+      this.stasisVault.unshift({
+        id: `barrel-${br.id}-${this.idSeq++}`,
+        label: perm.usedFlask ? 'Bottled Moonshine Molotov (0.38s)' : 'Pocketed TNT Barrel (0.38s)',
+        fuseRemainingMs: 380 + skillBon.stasisFuseCushionMs,
+        blastRadius: Math.round(145 * skillBon.bombRadiusMult),
+        damage: Math.round(185 * skillBon.bombDamageMult),
+        kind: 'moonshine_barrel',
+        temperatureC: 310,
+      });
+      this.ai.telemetry.barrelsCaught++;
+      this.ai.telemetry.stasisCaptures++;
+      this.grantSkillXp('trap_disarming', 20);
+      this.bumpChallenge('stasis_captures', 1);
+      this.floatingTexts.push({
+        x: br.x,
+        y: br.y - 20,
+        text: perm.usedFlask ? 'BOTTLED IN FLASK!' : 'BARREL STASHED!',
+        color: '#22d3ee',
+        life: 1.2,
+      });
+      this.evaluateAI();
+      this.onStateSync();
+      return;
+    }
+
+    this.floatingTexts.push({ x: this.player.x, y: this.player.y - 24, text: 'NO HAZARD IN STASIS REACH!', color: '#ef4444', life: 0.8 });
   }
 
   public throwStasisBomb(): void {
@@ -667,6 +895,8 @@ export class GameSimulation {
       blastRadius: snap.blastRadius,
       damage: snap.damage,
       isDoomsday: snap.isDoomsday,
+      kind: snap.kind,
+      temperatureC: snap.temperatureC,
     });
     this.onStateSync();
   }
@@ -704,6 +934,7 @@ export class GameSimulation {
       color: '#ff3b1d',
       hitFlash: 0,
       chillTimer: 0,
+      throwCd: 99,
     });
 
     this.dialogues.unshift({
@@ -795,6 +1026,7 @@ export class GameSimulation {
       this.stats.cookbookUnlocked = true;
       this.lootBoxes.unshift(this.ai.mintAdaptiveBox('Silver', 'Silver Earth Class Bonus', 'STASIS_SABOTEUR'));
     }
+    this.skills.syncRaceCap(raceName);
     if (raceName === 'Doppelgänger Mass-Shifter') {
       this.stats.maxHp += 35;
       this.stats.hp += 35;
@@ -863,6 +1095,7 @@ export class GameSimulation {
         color: '#f97316',
         hitFlash: 0,
         chillTimer: 0,
+        throwCd: 4.0,
       });
     }
   }
@@ -881,6 +1114,7 @@ export class GameSimulation {
     if ((interruptTelegraph || source === 'bomb' || source === 'katia_ram') && enemy.activeTelegraph) {
       enemy.activeTelegraph = null;
       enemy.telegraphCd = 3.2;
+      this.grantSkillXp('trap_disarming', 18);
       this.floatingTexts.push({
         x: enemy.x,
         y: enemy.y - 34,
@@ -947,6 +1181,7 @@ export class GameSimulation {
             color: '#f43f5e',
             hitFlash: 0,
             chillTimer: 0,
+            throwCd: 5.0,
           });
         }
       }
@@ -969,6 +1204,8 @@ export class GameSimulation {
         blastRadius: 340,
         damage: 780,
         isDoomsday: true,
+        kind: 'doomsday',
+        temperatureC: 1850,
       });
       this.dialogues.unshift({
         id: 'doomsday-warn',
@@ -989,8 +1226,36 @@ export class GameSimulation {
       if (source === 'mongo') this.ai.telemetry.mongoKills++;
       if (this.stats.hp < this.stats.maxHp * 0.4) this.ai.telemetry.closeCallKills++;
 
-      this.viewers += enemy.isBoss ? 720000 : enemy.isMiniBoss ? 290000 : 28000;
-      this.favorites += enemy.isBoss ? 56000 : enemy.isMiniBoss ? 22000 : 1900;
+      const crwMult = this.skills.getBonuses().viewerAndGoldMult;
+      this.viewers += Math.round((enemy.isBoss ? 720000 : enemy.isMiniBoss ? 290000 : 28000) * crwMult);
+      this.favorites += Math.round((enemy.isBoss ? 56000 : enemy.isMiniBoss ? 22000 : 1900) * crwMult);
+      const goldDrop = Math.round(
+        (enemy.isBoss ? 110 : enemy.isMiniBoss ? 55 : 12 + Math.floor(Math.random() * 14)) * crwMult,
+      );
+      this.stats.gold += goldDrop;
+      if (Math.random() < (enemy.isBoss || enemy.isMiniBoss ? 0.95 : 0.35)) {
+        if (Math.random() < 0.58) {
+          this.inventory.addItem({
+            id: GOBLIN_POWDER_ID,
+            name: 'Goblin Blast Powder',
+            category: 'reagent',
+            count: 1,
+            description: 'Coarse unstable propellant used at Carl’s Sapper Table.',
+          });
+        } else {
+          this.inventory.addItem({
+            id: EMPTY_FLASK_ID,
+            name: 'Empty Glass Flask',
+            category: 'flask',
+            count: 1,
+            description: 'Required to bottle volatile liquids after Borant Patch v4.12 (Floor 3+).',
+          });
+          this.ai.telemetry.flasksCollected++;
+        }
+      }
+      if (source === 'stomp') this.bumpChallenge('stomp_kills', 1);
+      if (source === 'bomb') this.bumpChallenge('bomb_kills', 1);
+      if (source === 'donut') this.bumpChallenge('donut_kills', 1);
 
       this.stats.xp += enemy.isBoss ? 130 : enemy.isMiniBoss ? 85 : 38;
       while (this.stats.xp >= this.stats.xpToNext) {
@@ -1079,7 +1344,21 @@ export class GameSimulation {
     const mdy = this.player.y - this.mongo.y;
     if (Math.hypot(mdx, mdy) > 2) this.mongoFacing = Math.atan2(mdy, mdx);
 
+    this.stats.phaseStepTimer = Math.max(0, this.stats.phaseStepTimer - rawDt);
+    this.stats.trollRegenTimer = Math.max(0, this.stats.trollRegenTimer - rawDt);
+    if (this.stats.trollRegenTimer > 0) {
+      this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + rawDt * 18);
+    }
+    if (this.stats.activeMealBuff && this.stats.activeMealBuff.regenPerSec > 0) {
+      this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + dt * this.stats.activeMealBuff.regenPerSec);
+    }
     this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + dt * (this.isInSafeRoom() ? 24 : 7.5));
+    const chTick = this.ai.tickChallenge(dt, this.isInSafeRoom(), this.floor, this.skills.getBonuses().challengeBonusSec);
+    if (chTick.chatLine) {
+      this.chatFeed.unshift(chTick.chatLine);
+      if (this.chatFeed.length > 14) this.chatFeed.length = 14;
+      this.onStateSync();
+    }
     if (this.isInSafeRoom()) {
       this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + dt * 18);
     } else {
@@ -1100,8 +1379,10 @@ export class GameSimulation {
     if (mx !== 0 || my !== 0) {
       const len = Math.hypot(mx, my);
       const gearSpd = this.equippedGear.reduce((s, g) => s + (g.spdBonus ?? 0), 0);
+      const mealSpd = this.stats.activeMealBuff?.spdBonus ?? 0;
       const barefootSpd = !this.stats.bootsEquipped && this.ai.scores.footFetishFavor >= 30 ? 26 : 0;
-      const moveSpeed = 200 + this.stats.dex * 2.2 + gearSpd + barefootSpd;
+      const phaseMult = this.stats.phaseStepTimer > 0 ? 1.38 : 1.0;
+      const moveSpeed = (200 + this.stats.dex * 2.2 + gearSpd + mealSpd + barefootSpd) * phaseMult;
       const playerDt = Math.min(0.05, rawDt) * (this.reflexActive ? 0.34 : 1.0);
 
       const nx = this.player.x + (mx / len) * moveSpeed * playerDt;
@@ -1147,6 +1428,7 @@ export class GameSimulation {
       if (Math.hypot(j.x - this.player.x, j.y - this.player.y) < 32) {
         roomJunk.splice(i, 1);
         this.ai.telemetry.junkItemsLooted++;
+        this.inventory.addJunkPickup(j.name);
         this.floatingTexts.push({ x: j.x, y: j.y - 16, text: `+LOOTED: ${j.name}`, color: '#cbd5e1', life: 0.9 });
         this.evaluateAI();
       }
@@ -1236,7 +1518,8 @@ export class GameSimulation {
           this.katia.y = nearest.y;
           soundEngine.playStomp();
           this.blastRings.push({ x: nearest.x, y: nearest.y, maxR: 54, life: 1, color: '#94a3b8' });
-          this.damageEnemy(nearest, 48, 'katia_ram', true);
+          this.grantSkillXp('armor_mass_control', 8);
+          this.damageEnemy(nearest, Math.round(48 * this.skills.getBonuses().katiaRamDmgMult), 'katia_ram', true);
         } else {
           this.katia.x += (this.player.x + 28 - this.katia.x) * Math.min(1, dt * 5);
           this.katia.y += (this.player.y - 16 - this.katia.y) * Math.min(1, dt * 5);
@@ -1297,7 +1580,7 @@ export class GameSimulation {
       b.fuseMs -= dt * 1000;
       if (b.fuseMs <= 0) {
         this.liveBombs.splice(i, 1);
-        this.detonateBlast(b.x, b.y, b.blastRadius, b.damage, Boolean(b.isDoomsday));
+        this.detonateBlast(b.x, b.y, b.blastRadius, b.damage, Boolean(b.isDoomsday), Boolean(b.isEnemyThrown));
       }
     }
 
@@ -1305,6 +1588,17 @@ export class GameSimulation {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
+      if (p.fromEnemy) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (!this.isInSafeRoom() && Math.hypot(this.player.x - p.x, this.player.y - p.y) <= this.player.radius + 9) {
+          this.applyPlayerDamage(p.damage, 'Arcane Orb');
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+        if (p.life <= 0) this.projectiles.splice(i, 1);
+        continue;
+      }
       if (p.homing && this.enemies.length > 0) {
         const target = [...this.enemies].sort(
           (a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)
@@ -1332,7 +1626,7 @@ export class GameSimulation {
 
     // Enemies & Multi-Phase Boss Attack Telegraphs!
     const playerSafe = this.isInSafeRoom();
-    const shieldMitigation = this.katia.active && this.katia.stance === 'SHIELD' ? 0.65 : 1.0;
+    const shieldMitigation = this.katia.active && this.katia.stance === 'SHIELD' ? Math.max(0.45, 0.65 - this.skills.getBonuses().katiaShieldMitigation) : 1.0;
 
     for (const e of this.enemies) {
       e.hitFlash = Math.max(0, e.hitFlash - rawDt);
@@ -1407,6 +1701,50 @@ export class GameSimulation {
         }
       }
 
+      // Enemy-Thrown Hazards (Goblin Grenades & Capturable Arcane Orbs!)
+      const eDist = Math.hypot(this.player.x - e.x, this.player.y - e.y);
+      if (eDist < 420 && !e.activeTelegraph && !e.isRageElemental) {
+        e.throwCd -= dt;
+        if (e.throwCd <= 0) {
+          const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+          if (e.kind === 'goblin' || e.kind === 'gobdozer_boss' || e.kind === 'hoarder_miniboss') {
+            e.throwCd = 4.6 + Math.random() * 2.0;
+            this.liveBombs.push({
+              id: `egren-${this.idSeq++}`,
+              label: 'Goblin Grenade',
+              x: e.x + Math.cos(ang) * 18,
+              y: e.y + Math.sin(ang) * 18,
+              vx: Math.cos(ang) * Math.min(260, eDist * 1.45),
+              vy: Math.sin(ang) * Math.min(260, eDist * 1.45),
+              fuseMs: 1850,
+              maxFuseMs: 1850,
+              blastRadius: 85,
+              damage: 24 + this.floor * 5,
+              kind: 'goblin_grenade',
+              isEnemyThrown: true,
+              temperatureC: 460,
+            });
+          } else if (e.kind === 'revup_cultist' || e.kind === 'magister_boss' || e.kind === 'ruin_stalker') {
+            e.throwCd = 4.2 + Math.random() * 1.8;
+            this.projectiles.push({
+              id: `eorb-${this.idSeq++}`,
+              x: e.x + Math.cos(ang) * 18,
+              y: e.y + Math.sin(ang) * 18,
+              vx: Math.cos(ang) * 165,
+              vy: Math.sin(ang) * 165,
+              damage: 16 + this.floor * 3,
+              color: '#c084fc',
+              homing: false,
+              life: 3.4,
+              fromEnemy: true,
+              capturable: true,
+            });
+          } else {
+            e.throwCd = 9;
+          }
+        }
+      }
+
       // Melee Contact Damage
       if (Math.hypot(this.player.x - e.x, this.player.y - e.y) <= e.radius + this.player.radius) {
         const hitMult = e.dashTimer > 0 ? 2.1 : 1.45;
@@ -1427,9 +1765,13 @@ export class GameSimulation {
   }
 
   private applyPlayerDamage(rawAmount: number, killerName: string): void {
+    if (this.stats.phaseStepTimer > 0) return;
     const gearDef = this.equippedGear.reduce((s, g) => s + (g.defBonus ?? 0), 0);
-    const dmgReduction = Math.min(0.65, gearDef * 0.02);
+    const mealDef = this.stats.activeMealBuff?.defBonus ?? 0;
+    const skillRed = this.skills.getBonuses().extraDmgReduction;
+    const dmgReduction = Math.min(0.75, (gearDef + mealDef) * 0.02 + skillRed);
     this.stats.hp -= rawAmount * (1 - dmgReduction);
+    if (rawAmount > 0.5) this.grantSkillXp('armor_mass_control', 4);
     this.playerHurtFlash = 0.12;
     if (this.stats.hp <= 0) {
       this.stats.hp = 0;
@@ -1439,7 +1781,7 @@ export class GameSimulation {
     }
   }
 
-  private detonateBlast(x: number, y: number, radius: number, damage: number, isDoomsday: boolean): void {
+  private detonateBlast(x: number, y: number, radius: number, damage: number, isDoomsday: boolean, isEnemyThrown = false): void {
     soundEngine.playExplosion(isDoomsday);
     this.screenShake = isDoomsday ? 18 : 10;
     this.fx.spawnExplosion(x, y, radius, isDoomsday);
@@ -1464,6 +1806,11 @@ export class GameSimulation {
         barrels.splice(i, 1);
         this.detonateBlast(br.x, br.y, 115, 115, false);
       }
+    }
+
+    if (isEnemyThrown && !this.isInSafeRoom() && Math.hypot(this.player.x - x, this.player.y - y) < radius) {
+      const guard = 1 - this.skills.getBonuses().selfBlastGuard;
+      this.applyPlayerDamage(damage * guard, 'Goblin Grenade');
     }
 
     if (isDoomsday && !this.isInSafeRoom() && Math.hypot(this.player.x - x, this.player.y - y) < radius) {
@@ -1505,8 +1852,12 @@ export class GameSimulation {
     if (this.isInSafeRoom()) {
       return 'INSIDE SAFE ROOM: Press [E] to Unbox Loot & Use Restroom';
     }
-    if (this.liveBombs.some((b) => Math.hypot(b.x - this.player.x, b.y - this.player.y) <= 175)) {
+    const reach = 175 + this.skills.getBonuses().stasisGrabBonusPx;
+    if (this.liveBombs.some((b) => Math.hypot(b.x - this.player.x, b.y - this.player.y) <= reach)) {
       return 'LIVE EXPLOSIVE NEARBY — Press [F] to Snap into Temporal Stasis!';
+    }
+    if (this.projectiles.some((p) => p.fromEnemy && p.capturable && Math.hypot(p.x - this.player.x, p.y - this.player.y) <= reach)) {
+      return 'INCOMING ARCANE ORB — Press [F] to Catch Mid-Flight!';
     }
     if (this.floor === 4 && !this.portalUnlockedOnF4 && this.currentRoom.blueprint.employeePortal) {
       return 'STEP INTO CYAN EMPLOYEE PORTAL (Conductor Hat Equipped) to Unlock Station #48!';
@@ -1518,6 +1869,208 @@ export class GameSimulation {
       return 'CHAMBER CLEAR — Walk into a Glowing Cyan Breach Doorway to Explore Adjacent Rooms!';
     }
     return null;
+  }
+
+  private grantSkillXp(id: SkillId, amount: number): void {
+    const res = this.skills.grantXp(id, amount, this.stats.selectedRace);
+    if (res.leveledUp) {
+      soundEngine.playAchievement();
+      this.floatingTexts.push({
+        x: this.player.x,
+        y: this.player.y - 46,
+        text: res.milestoneText ? `${res.skillName.toUpperCase()} LVL ${res.newLevel}! ★` : `${res.skillName} LVL ${res.newLevel}!`,
+        color: res.hitPrimal20 ? '#f472b6' : '#facc15',
+        life: 1.5,
+      });
+      if (res.milestoneText) {
+        this.pushChat('SYSTEM', `SKILL MILESTONE — ${res.skillName} Lvl ${res.newLevel}: ${res.milestoneText}`, true);
+      }
+    }
+  }
+
+  private bumpChallenge(metric: SponsorChallenge['metric'], amount = 1): void {
+    const res = this.ai.recordChallengeProgress(metric, amount);
+    if (res.completed && res.rewardBox) {
+      soundEngine.playAchievement();
+      this.lootBoxes.unshift(res.rewardBox);
+      this.stats.gold += res.goldReward ?? 0;
+      this.viewers += Math.round((res.viewerReward ?? 0) * this.skills.getBonuses().viewerAndGoldMult);
+      this.grantSkillXp('crowd_work', 30);
+      if (res.chatLine) this.chatFeed.unshift(res.chatLine);
+      this.floatingTexts.push({
+        x: this.player.x,
+        y: this.player.y - 54,
+        text: `BOUNTY CLEARED! +${res.goldReward ?? 0}g`,
+        color: '#facc15',
+        life: 1.8,
+      });
+      this.evaluateAI();
+      this.onStateSync();
+    }
+  }
+
+  public usePotion(effect: PotionEffect): boolean {
+    if (this.gameOverReason || this.victoryComplete || this.pendingOdetteNextFloor) return false;
+    if (!this.inventory.consumePotion(effect)) return false;
+    this.ai.telemetry.potionsUsed++;
+    soundEngine.playStasisSnap();
+    if (effect === 'phase_step') {
+      this.stats.phaseStepTimer = 2.2;
+      this.floatingTexts.push({ x: this.player.x, y: this.player.y - 30, text: 'PHASE-STEP ACTIVE (2.2s)!', color: '#22d3ee', life: 1.2 });
+    } else if (effect === 'troll_blood') {
+      this.stats.trollRegenTimer = 8.0;
+      this.floatingTexts.push({ x: this.player.x, y: this.player.y - 30, text: 'TROLL-BLOOD REGEN (+18/s)!', color: '#34d399', life: 1.2 });
+    } else {
+      this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + 65);
+      this.floatingTexts.push({ x: this.player.x, y: this.player.y - 30, text: '+65 ARCANE MANA!', color: '#38bdf8', life: 1.2 });
+    }
+    this.evaluateAI();
+    this.onStateSync();
+    return true;
+  }
+
+  public prioritizeStasisBomb(id: string): void {
+    const idx = this.stasisVault.findIndex((b) => b.id === id);
+    if (idx <= 0) return;
+    const [picked] = this.stasisVault.splice(idx, 1);
+    this.stasisVault.unshift(picked);
+    soundEngine.playStasisSnap();
+    this.onStateSync();
+  }
+
+  public buyMeal(mealId: string): { ok: boolean; msg: string } {
+    const meal = BOPCA_MEALS.find((m) => m.id === mealId);
+    if (!meal) return { ok: false, msg: 'Meal not found.' };
+    if (this.stats.gold < meal.costGold) return { ok: false, msg: `Need ${meal.costGold}g.` };
+    this.stats.gold -= meal.costGold;
+    if (this.stats.activeMealBuff?.manaBonus) {
+      this.stats.maxMana = Math.max(85, this.stats.maxMana - this.stats.activeMealBuff.manaBonus);
+    }
+    this.stats.activeMealBuff = {
+      id: meal.id,
+      name: meal.name,
+      description: meal.description,
+      atkBonus: meal.atkBonus,
+      defBonus: meal.defBonus,
+      spdBonus: meal.spdBonus,
+      regenPerSec: meal.regenPerSec,
+      manaBonus: meal.manaBonus,
+    };
+    if (meal.manaBonus > 0) {
+      this.stats.maxMana += meal.manaBonus;
+      this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + meal.manaBonus);
+    }
+    this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + 25);
+    this.ai.telemetry.mealsEaten++;
+    soundEngine.playAchievement();
+    this.evaluateAI();
+    this.onStateSync();
+    return { ok: true, msg: `Ate ${meal.name}! Buff active for Floor ${this.floor}.` };
+  }
+
+  public buyShopItem(itemId: string): { ok: boolean; msg: string } {
+    const item = SHOP_ITEMS.find((i) => i.id === itemId);
+    if (!item) return { ok: false, msg: 'Item not found.' };
+    if (!isShopItemUnlocked(item, this.stats.clubTattoo, this.ai.scores.anarchistAffinity, this.ai.scores.royalStarPower)) {
+      return { ok: false, msg: item.unlockHint ?? 'Vendor locked.' };
+    }
+    if (this.stats.gold < item.costGold) return { ok: false, msg: `Need ${item.costGold}g.` };
+    this.stats.gold -= item.costGold;
+
+    if (item.rewardKind === 'flask') {
+      this.inventory.addItem({
+        id: EMPTY_FLASK_ID,
+        name: 'Empty Glass Flask',
+        category: 'flask',
+        count: 1,
+        description: 'Required to bottle volatile liquids after Borant Patch v4.12 (Floor 3+).',
+      });
+      this.ai.telemetry.flasksCollected++;
+    } else if (item.rewardKind === 'powder') {
+      this.inventory.addItem({
+        id: GOBLIN_POWDER_ID,
+        name: 'Goblin Blast Powder',
+        category: 'reagent',
+        count: 1,
+        description: 'Coarse unstable propellant used at Carl’s Sapper Table.',
+      });
+    } else if (item.rewardKind === 'potion' && item.potionEffect) {
+      this.inventory.addPotion(item.potionEffect, 1);
+    } else if (item.rewardKind === 'gear' && item.gearItem) {
+      this.equipItem(item.gearItem);
+    } else if (item.rewardKind === 'stasis_bomb' && item.stasisBomb) {
+      this.stasisVault.unshift({
+        id: `shop-bomb-${this.idSeq++}`,
+        ...item.stasisBomb,
+      });
+    } else if (item.rewardKind === 'grail_kit') {
+      this.inventory.addItem({
+        id: EMPTY_FLASK_ID,
+        name: 'Empty Glass Flask',
+        category: 'flask',
+        count: 2,
+        description: 'Required to bottle volatile liquids after Borant Patch v4.12 (Floor 3+).',
+      });
+      this.stats.hp = this.stats.maxHp;
+      this.stats.mana = this.stats.maxMana;
+    }
+
+    soundEngine.playAchievement();
+    this.evaluateAI();
+    this.onStateSync();
+    return { ok: true, msg: `Purchased ${item.name}!` };
+  }
+
+  public craftAlchemy(recipeId: string): { ok: boolean; msg: string } {
+    const r = ALCHEMY_RECIPES.find((x) => x.id === recipeId);
+    if (!r) return { ok: false, msg: 'Recipe missing.' };
+    if (this.stats.gold < r.goldCost) return { ok: false, msg: `Need ${r.goldCost}g.` };
+    if (this.inventory.getCount(EMPTY_FLASK_ID) < r.flasksNeeded) return { ok: false, msg: `Need ${r.flasksNeeded} Empty Glass Flask.` };
+    if (this.inventory.getTotalJunkCount() < r.junkNeeded) return { ok: false, msg: `Need ${r.junkNeeded} Dungeon Junk.` };
+
+    this.stats.gold -= r.goldCost;
+    this.inventory.consumeItem(EMPTY_FLASK_ID, r.flasksNeeded);
+    if (r.junkNeeded > 0) this.inventory.consumeAnyJunk(r.junkNeeded);
+    this.inventory.addPotion(r.potionEffect, 1);
+    this.ai.telemetry.craftsCompleted++;
+    this.grantSkillXp('trap_disarming', 14);
+    soundEngine.playAchievement();
+    this.evaluateAI();
+    this.onStateSync();
+    return { ok: true, msg: `Brewed 1x ${r.name}!` };
+  }
+
+  public craftSapper(recipeId: string): { ok: boolean; msg: string } {
+    const r = SAPPER_RECIPES.find((x) => x.id === recipeId);
+    if (!r) return { ok: false, msg: 'Recipe missing.' };
+    if (this.stats.gold < r.goldCost) return { ok: false, msg: `Need ${r.goldCost}g.` };
+    if (this.inventory.getCount(GOBLIN_POWDER_ID) < r.powderNeeded) return { ok: false, msg: `Need ${r.powderNeeded} Goblin Blast Powder.` };
+    if (this.inventory.getTotalJunkCount() < r.junkNeeded) return { ok: false, msg: `Need ${r.junkNeeded} Dungeon Junk.` };
+
+    this.stats.gold -= r.goldCost;
+    this.inventory.consumeItem(GOBLIN_POWDER_ID, r.powderNeeded);
+    if (r.junkNeeded > 0) this.inventory.consumeAnyJunk(r.junkNeeded);
+    const skillBon = this.skills.getBonuses();
+    this.stasisVault.unshift({
+      id: `craft-${r.id}-${this.idSeq++}`,
+      label: `${r.name} (${(r.fuseRemainingMs / 1000).toFixed(2)}s)`,
+      fuseRemainingMs: r.fuseRemainingMs + skillBon.stasisFuseCushionMs,
+      blastRadius: Math.round(r.blastRadius * skillBon.bombRadiusMult),
+      damage: Math.round(r.damage * skillBon.bombDamageMult),
+      kind: r.kind,
+      temperatureC: r.temperatureC,
+    });
+    this.ai.telemetry.craftsCompleted++;
+    this.grantSkillXp('explosives_handling', 24);
+    soundEngine.playAchievement();
+    this.evaluateAI();
+    this.onStateSync();
+    return { ok: true, msg: `Crafted ${r.name} straight into Stasis Vault!` };
+  }
+
+  public dismissPatchNotice(): void {
+    this.corporatePatchNotice = null;
+    this.onStateSync();
   }
 
   public getSnapshot(): UIStateSnapshot {
@@ -1552,6 +2105,10 @@ export class GameSimulation {
       victoryComplete: this.victoryComplete,
       gameOverReason: this.gameOverReason,
       showrunnerScanning: this.showrunnerScanning,
+      skills: this.skills.getSnapshot(),
+      inventory: this.inventory.getEntries(),
+      activeChallenge: this.ai.activeChallenge ? { ...this.ai.activeChallenge } : null,
+      corporatePatchNotice: this.corporatePatchNotice,
     };
   }
 
@@ -1752,6 +2309,19 @@ export class GameSimulation {
       ctx.lineWidth = 4;
       ctx.stroke();
     }
+    if (this.stats.phaseStepTimer > 0) {
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y, 26 + Math.sin(this.animTime * 14) * 3, 0, Math.PI * 2);
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    } else if (this.stats.trollRegenTimer > 0) {
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y, 24, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 11px sans-serif';
     ctx.fillText('CARL & DONUT', this.player.x, this.player.y + 36);
@@ -1774,9 +2344,9 @@ export class GameSimulation {
     for (const b of this.liveBombs) {
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.isDoomsday ? 22 : 10, 0, Math.PI * 2);
-      ctx.fillStyle = b.isDoomsday ? '#06b6d4' : '#ef4444';
+      ctx.fillStyle = b.isDoomsday ? '#06b6d4' : b.isEnemyThrown ? '#a21caf' : '#ef4444';
       ctx.fill();
-      ctx.strokeStyle = '#fde047';
+      ctx.strokeStyle = b.isEnemyThrown ? '#f0abfc' : '#fde047';
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
@@ -1790,20 +2360,34 @@ export class GameSimulation {
 
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 12px monospace';
-      ctx.fillText(`${(b.fuseMs / 1000).toFixed(2)}s [F]`, b.x, b.y - (b.isDoomsday ? 28 : 15));
+      ctx.fillText(`${b.isEnemyThrown ? 'CATCH ' : ''}${(b.fuseMs / 1000).toFixed(2)}s [F]`, b.x, b.y - (b.isDoomsday ? 28 : 15));
     }
 
     // 14. Projectiles & Rings
     for (const p of this.projectiles) {
       if (p.homing && !this.reflexActive) this.fx.spawnMissileTrail(p.x, p.y);
+      const pr = p.fromEnemy && p.capturable ? 10 : 5;
+      if (p.fromEnemy && p.capturable) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 15 + Math.sin(this.animTime * 12) * 2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, pr, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, pr * 0.4, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
+      if (p.fromEnemy && p.capturable && (this.reflexActive || Math.hypot(p.x - this.player.x, p.y - this.player.y) <= 185)) {
+        ctx.fillStyle = '#f0abfc';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('[F] CATCH', p.x, p.y - 18);
+      }
     }
 
     for (const r of this.blastRings) {

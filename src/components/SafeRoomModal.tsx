@@ -1,6 +1,15 @@
 import { useState } from 'react';
-import type { GearItem, LootBox } from '../types/game';
 import type { UIStateSnapshot } from '../engine/GameSimulation';
+import {
+  ALCHEMY_RECIPES,
+  BOPCA_MEALS,
+  EMPTY_FLASK_ID,
+  GOBLIN_POWDER_ID,
+  isShopItemUnlocked,
+  SAPPER_RECIPES,
+  SHOP_ITEMS,
+} from '../systems/CraftingAndMerchants';
+import type { GearItem, LootBox } from '../types/game';
 
 interface Props {
   snap: UIStateSnapshot;
@@ -11,6 +20,10 @@ interface Props {
   onAllocateStat: (stat: 'str' | 'dex' | 'con' | 'int' | 'cha') => void;
   onUpgradeSpace: () => void;
   onToggleConductorHat: () => void;
+  onBuyMeal: (mealId: string) => { ok: boolean; msg: string };
+  onBuyShopItem: (itemId: string) => { ok: boolean; msg: string };
+  onCraftAlchemy: (recipeId: string) => { ok: boolean; msg: string };
+  onCraftSapper: (recipeId: string) => { ok: boolean; msg: string };
 }
 
 export function SafeRoomModal({
@@ -22,24 +35,34 @@ export function SafeRoomModal({
   onAllocateStat,
   onUpgradeSpace,
   onToggleConductorHat,
+  onBuyMeal,
+  onBuyShopItem,
+  onCraftAlchemy,
+  onCraftSapper,
 }: Props) {
+  const [tab, setTab] = useState<'sanctuary' | 'diner' | 'crafting'>('sanctuary');
   const [lastUnboxed, setLastUnboxed] = useState<GearItem | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const handleOpen = (b: LootBox) => {
     const item = onOpenBox(b.id);
     if (item) setLastUnboxed(item);
   };
 
+  const flaskCount = snap.inventory.find((i) => i.id === EMPTY_FLASK_ID)?.count ?? 0;
+  const powderCount = snap.inventory.find((i) => i.id === GOBLIN_POWDER_ID)?.count ?? 0;
+  const junkCount = snap.inventory.filter((i) => i.category === 'junk').reduce((sum, i) => sum + i.count, 0);
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-window">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+      <div className="modal-window" style={{ maxWidth: 820 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
             <span className="eyebrow-mono" style={{ color: 'var(--accent-emerald)' }}>
               SANCTUARY ZONE // BOPCA PROTECTOR DINER
             </span>
             <h2 style={{ margin: '4px 0 0', fontSize: '1.25rem' }}>
-              {snap.floor === 4 ? 'Personal Space & Crafting Den (Station #83)' : 'Safe Room, Restroom & Loot Unboxer'}
+              {snap.floor === 4 ? 'Personal Space & Crafting Den (Station #83)' : 'Safe Room, Diner, Vendors & Workbenches'}
             </h2>
           </div>
           <button id="btn-close-saferoom" className="btn-ghost" onClick={onClose}>
@@ -47,165 +70,387 @@ export function SafeRoomModal({
           </button>
         </div>
 
-        {/* Restroom & Floor 4 Housing Row */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-          <button id="btn-use-restroom" className="btn-primary" onClick={onUseRestroom}>
-            Use Safe Room WC &amp; Heal (Bladder: {Math.round(snap.stats.bladderPct)}% → 0%)
+        {/* Navigation Tabs */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14, alignItems: 'center' }}>
+          <button
+            className={tab === 'sanctuary' ? 'btn-primary' : 'btn-ghost'}
+            onClick={() => setTab('sanctuary')}
+          >
+            Sanctuary &amp; Loot ({snap.lootBoxes.length})
           </button>
-
-          {snap.floor === 4 && (
-            <>
-              <button
-                id="btn-upgrade-space"
-                className="btn-ghost"
-                disabled={snap.stats.personalSpaceLevel >= 2}
-                onClick={onUpgradeSpace}
-              >
-                {snap.stats.personalSpaceLevel === 0
-                  ? 'Redeem Housing Voucher: Rapid-Rest Bed (+35 Max HP)'
-                  : snap.stats.personalSpaceLevel === 1
-                  ? 'Build Mordecai Alchemy & Shaped-Charge Bench'
-                  : 'Personal Space Fully Upgraded'}
-              </button>
-
-              <button id="btn-toggle-hat" className="btn-ghost" onClick={onToggleConductorHat}>
-                Souvenir Conductor’s Hat: {snap.stats.conductorHatEquipped ? 'EQUIPPED (Portal Ready)' : 'UNEQUIPPED'}
-              </button>
-            </>
-          )}
+          <button
+            className={tab === 'diner' ? 'btn-primary' : 'btn-ghost'}
+            onClick={() => setTab('diner')}
+          >
+            Bopca Diner &amp; Vendors
+          </button>
+          <button
+            className={tab === 'crafting' ? 'btn-primary' : 'btn-ghost'}
+            onClick={() => setTab('crafting')}
+          >
+            Alchemy &amp; Sapper Benches
+          </button>
+          <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', color: 'var(--accent-amber)', fontWeight: 700 }}>
+            GOLD: {snap.stats.gold}g
+          </span>
         </div>
 
-        {/* Unallocated Stat Points */}
-        {snap.stats.unspentPoints > 0 && (
-          <div className="panel-box" style={{ marginBottom: 14, background: 'var(--bg-inset)' }}>
-            <div className="panel-header">
-              <span className="panel-title">
-                Allocate Banked Crawler Stat Points ({snap.stats.unspentPoints} Available)
-              </span>
-              {snap.floor < 3 && (
-                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                  (Tip: In the books, points unlock full scaling on Floor 3, or spend early now!)
-                </span>
+        {notice && (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: '7px 10px',
+              borderRadius: 6,
+              fontSize: '0.78rem',
+              fontFamily: 'var(--font-mono)',
+              background: notice.ok ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.14)',
+              border: `1px solid ${notice.ok ? 'var(--accent-emerald)' : 'var(--accent-crimson)'}`,
+              color: notice.ok ? '#a7f3d0' : '#fca5a5',
+            }}
+          >
+            {notice.msg}
+          </div>
+        )}
+
+        {tab === 'sanctuary' && (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+              <button id="btn-use-restroom" className="btn-primary" onClick={onUseRestroom}>
+                Use Safe Room WC &amp; Heal (Bladder: {Math.round(snap.stats.bladderPct)}% → 0%)
+              </button>
+
+              {snap.floor === 4 && (
+                <>
+                  <button
+                    id="btn-upgrade-space"
+                    className="btn-ghost"
+                    disabled={snap.stats.personalSpaceLevel >= 2}
+                    onClick={onUpgradeSpace}
+                  >
+                    {snap.stats.personalSpaceLevel === 0
+                      ? 'Redeem Housing Voucher: Rapid-Rest Bed (+35 Max HP)'
+                      : snap.stats.personalSpaceLevel === 1
+                      ? 'Build Mordecai Alchemy & Shaped-Charge Bench'
+                      : 'Personal Space Fully Upgraded'}
+                  </button>
+
+                  <button id="btn-toggle-hat" className="btn-ghost" onClick={onToggleConductorHat}>
+                    Souvenir Conductor’s Hat: {snap.stats.conductorHatEquipped ? 'EQUIPPED (Portal Ready)' : 'UNEQUIPPED'}
+                  </button>
+                </>
               )}
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {(['str', 'dex', 'con', 'int', 'cha'] as const).map((st) => (
-                <button
-                  key={st}
-                  id={`btn-stat-${st}`}
-                  className="btn-ghost"
-                  onClick={() => onAllocateStat(st)}
+
+            {snap.stats.unspentPoints > 0 && (
+              <div className="panel-box" style={{ marginBottom: 14, background: 'var(--bg-inset)' }}>
+                <div className="panel-header">
+                  <span className="panel-title">
+                    Allocate Banked Crawler Stat Points ({snap.stats.unspentPoints} Available)
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {(['str', 'dex', 'con', 'int', 'cha'] as const).map((st) => (
+                    <button key={st} id={`btn-stat-${st}`} className="btn-ghost" onClick={() => onAllocateStat(st)}>
+                      {st.toUpperCase()} ({snap.stats[st]}) +1
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="panel-box" style={{ marginBottom: 14 }}>
+              <div className="panel-header">
+                <span className="panel-title">Safe Room Loot Box Queue ({snap.lootBoxes.length})</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                  Biased toward: <strong>{snap.aiDirector.getDominantArchetype().replace('_', ' ')}</strong>
+                </span>
+              </div>
+
+              {snap.lootBoxes.length === 0 ? (
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
+                  No unopened boxes. Pull off barefoot stomps, stasis-bomb freezes, Sponsor Challenges, or boss kills!
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {snap.lootBoxes.map((b) => (
+                    <div
+                      key={b.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        background: 'var(--bg-inset)',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: '1px solid var(--line-subtle)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--accent-amber)' }}>
+                          {b.tier} Loot Box
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Earned: {b.reason}</div>
+                      </div>
+                      <button className="btn-primary" style={{ padding: '7px 14px' }} onClick={() => handleOpen(b)}>
+                        Unbox
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {lastUnboxed && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: 12,
+                    borderRadius: 8,
+                    background: 'var(--accent-amber-soft)',
+                    border: '1px solid var(--accent-amber)',
+                  }}
                 >
-                  {st.toUpperCase()} ({snap.stats[st]}) +1
-                </button>
-              ))}
+                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>UNBOXED: {lastUnboxed.name}</div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--accent-emerald)', margin: '4px 0' }}>
+                    {lastUnboxed.statSummary}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontStyle: 'italic', color: 'var(--text-secondary)' }}>
+                    {lastUnboxed.aiLore}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="panel-box">
+              <div className="panel-header">
+                <span className="panel-title">Crawler Gear &amp; Footwear Status</span>
+                <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: snap.stats.bootsEquipped ? 'var(--accent-crimson)' : 'var(--accent-emerald)' }}>
+                  {snap.stats.bootsEquipped ? 'WEARING BOOTS (AI DISPLEASED)' : 'BAREFOOT (AI FAVOR ACTIVE)'}
+                </span>
+              </div>
+              {snap.equippedGear.length === 0 ? (
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+                  Heart-patterned boxer shorts, leather jacket, and bare feet. Open boxes above to gear up!
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {snap.equippedGear.map((g) => (
+                    <div
+                      key={g.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: '0.78rem',
+                        padding: '6px 10px',
+                        background: 'var(--bg-inset)',
+                        borderRadius: 6,
+                      }}
+                    >
+                      <div>
+                        <strong>{g.name}</strong> — <span style={{ color: 'var(--text-secondary)' }}>{g.statSummary}</span>
+                      </div>
+                      {g.isBoots && (
+                        <button className="btn-ghost" onClick={() => onToggleEquip(g)}>
+                          {snap.stats.bootsEquipped ? 'Take Off Boots' : 'Put On Boots (Betray AI)'}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {tab === 'diner' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+              <div className="panel-header">
+                <span className="panel-title">Bopca Diner — Floor-Duration Meals</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)' }}>
+                  {snap.stats.activeMealBuff ? `ACTIVE: ${snap.stats.activeMealBuff.name}` : 'No Active Meal Buff'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
+                {BOPCA_MEALS.map((meal) => (
+                  <div
+                    key={meal.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      background: 'var(--bg-surface)',
+                      border: `1px solid ${snap.stats.activeMealBuff?.id === meal.id ? 'var(--accent-emerald)' : 'var(--line-subtle)'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{meal.name}</div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: 3 }}>{meal.description}</div>
+                    </div>
+                    <button
+                      className="btn-primary"
+                      disabled={snap.stats.gold < meal.costGold}
+                      style={{ padding: '6px 10px', fontSize: '0.75rem' }}
+                      onClick={() => setNotice(onBuyMeal(meal.id))}
+                    >
+                      Order ({meal.costGold}g)
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+              <div className="panel-header">
+                <span className="panel-title">Borant Vending &amp; Alignment Club Merchants</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                  Tattoo: {snap.stats.clubTattoo.toUpperCase()}
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {SHOP_ITEMS.map((item) => {
+                  const unlocked = isShopItemUnlocked(
+                    item,
+                    snap.stats.clubTattoo,
+                    snap.aiDirector.scores.anarchistAffinity,
+                    snap.aiDirector.scores.royalStarPower,
+                  );
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '8px 10px',
+                        borderRadius: 6,
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--line-subtle)',
+                        opacity: unlocked ? 1 : 0.65,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                          {item.name}{' '}
+                          <span style={{ fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: item.requiresClub === 'desperado' ? 'var(--accent-crimson)' : item.requiresClub === 'vanquisher' ? 'var(--accent-cyan)' : 'var(--text-muted)' }}>
+                            [{item.vendorName}]
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                          {unlocked ? item.description : `LOCKED — ${item.unlockHint}`}
+                        </div>
+                      </div>
+                      <button
+                        className="btn-primary"
+                        disabled={!unlocked || snap.stats.gold < item.costGold}
+                        style={{ padding: '5px 12px', fontSize: '0.74rem', flexShrink: 0 }}
+                        onClick={() => setNotice(onBuyShopItem(item.id))}
+                      >
+                        {unlocked ? `Buy (${item.costGold}g)` : 'Locked'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
 
-        {/* Adaptive Loot Box Queue */}
-        <div className="panel-box" style={{ marginBottom: 14 }}>
-          <div className="panel-header">
-            <span className="panel-title">Safe Room Loot Box Queue ({snap.lootBoxes.length})</span>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-              Biased toward: <strong>{snap.aiDirector.getDominantArchetype().replace('_', ' ')}</strong>
-            </span>
-          </div>
+        {tab === 'crafting' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+              <span>Empty Glass Flasks: <strong style={{ color: 'var(--accent-cyan)' }}>{flaskCount}</strong></span>
+              <span>Goblin Blast Powder: <strong style={{ color: 'var(--accent-amber)' }}>{powderCount}</strong></span>
+              <span>Hoarded Junk: <strong style={{ color: 'var(--accent-emerald)' }}>{junkCount}</strong></span>
+            </div>
 
-          {snap.lootBoxes.length === 0 ? (
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
-              No unopened boxes. Pull off barefoot stomps, stasis-bomb freezes, or boss kills to earn AI-tailored drops!
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {snap.lootBoxes.map((b) => (
-                <div
-                  key={b.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    background: 'var(--bg-inset)',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--line-subtle)',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--accent-amber)' }}>
-                      {b.tier} Loot Box
+            <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+              <div className="panel-header">
+                <span className="panel-title">Mordecai’s Alchemy Bench</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {ALCHEMY_RECIPES.map((r) => {
+                  const canCraft = flaskCount >= r.flasksNeeded && junkCount >= r.junkNeeded && snap.stats.gold >= r.goldCost;
+                  return (
+                    <div
+                      key={r.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '8px 10px',
+                        background: 'var(--bg-surface)',
+                        borderRadius: 6,
+                        border: '1px solid var(--line-subtle)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem' }}>{r.name}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{r.description}</div>
+                        <div style={{ fontSize: '0.69rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: 2 }}>
+                          Cost: {r.flasksNeeded} Flask{r.junkNeeded > 0 ? ` + ${r.junkNeeded} Junk` : ''} + {r.goldCost}g
+                        </div>
+                      </div>
+                      <button
+                        className="btn-primary"
+                        disabled={!canCraft}
+                        style={{ padding: '5px 12px', fontSize: '0.74rem' }}
+                        onClick={() => setNotice(onCraftAlchemy(r.id))}
+                      >
+                        Brew
+                      </button>
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Earned: {b.reason}</div>
-                  </div>
-                  <button className="btn-primary" style={{ padding: '7px 14px' }} onClick={() => handleOpen(b)}>
-                    Unbox
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {lastUnboxed && (
-            <div
-              style={{
-                marginTop: 12,
-                padding: 12,
-                borderRadius: 8,
-                background: 'var(--accent-amber-soft)',
-                border: '1px solid var(--accent-amber)',
-              }}
-            >
-              <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>UNBOXED: {lastUnboxed.name}</div>
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--accent-emerald)', margin: '4px 0' }}>
-                {lastUnboxed.statSummary}
-              </div>
-              <div style={{ fontSize: '0.78rem', fontStyle: 'italic', color: 'var(--text-secondary)' }}>
-                {lastUnboxed.aiLore}
+                  );
+                })}
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Equipped Gear & Optional Shoe Betrayal Toggle */}
-        <div className="panel-box">
-          <div className="panel-header">
-            <span className="panel-title">Crawler Gear &amp; Footwear Status</span>
-            <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: snap.stats.bootsEquipped ? 'var(--accent-crimson)' : 'var(--accent-emerald)' }}>
-              {snap.stats.bootsEquipped ? 'WEARING BOOTS (AI DISPLEASED)' : 'BAREFOOT (AI FAVOR ACTIVE)'}
-            </span>
+            <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+              <div className="panel-header">
+                <span className="panel-title">Carl’s Sapper Table (Outputs Directly to Stasis Vault)</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {SAPPER_RECIPES.map((r) => {
+                  const canCraft = powderCount >= r.powderNeeded && junkCount >= r.junkNeeded && snap.stats.gold >= r.goldCost;
+                  return (
+                    <div
+                      key={r.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '8px 10px',
+                        background: 'var(--bg-surface)',
+                        borderRadius: 6,
+                        border: '1px solid var(--line-subtle)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem' }}>{r.name}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{r.description}</div>
+                        <div style={{ fontSize: '0.69rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: 2 }}>
+                          Cost: {r.powderNeeded} Blast Powder + {r.junkNeeded} Junk
+                        </div>
+                      </div>
+                      <button
+                        className="btn-primary"
+                        disabled={!canCraft}
+                        style={{ padding: '5px 12px', fontSize: '0.74rem' }}
+                        onClick={() => setNotice(onCraftSapper(r.id))}
+                      >
+                        Craft
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          {snap.equippedGear.length === 0 ? (
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
-              Heart-patterned boxer shorts, leather jacket, and bare feet. Open boxes above to gear up!
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {snap.equippedGear.map((g) => (
-                <div
-                  key={g.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: '0.78rem',
-                    padding: '6px 10px',
-                    background: 'var(--bg-inset)',
-                    borderRadius: 6,
-                  }}
-                >
-                  <div>
-                    <strong>{g.name}</strong> — <span style={{ color: 'var(--text-secondary)' }}>{g.statSummary}</span>
-                  </div>
-                  {g.isBoots && (
-                    <button className="btn-ghost" onClick={() => onToggleEquip(g)}>
-                      {snap.stats.bootsEquipped ? 'Take Off Boots' : 'Put On Boots (Betray AI)'}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

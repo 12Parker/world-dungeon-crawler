@@ -1,32 +1,51 @@
-# React + TypeScript + Vite
+# World Dungeon: Earth (Floors 1–4)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A browser-based **Tactical Reflex** action RPG inspired by *Dungeon Crawler Carl* (strictly scoped to **Floors 1–4 / Books 1–3** with zero Floor 5+ spoilers).
 
-Currently, two official plugins are available:
+**Live Demo:** https://world-dungeon-earth-472441097428.us-west2.run.app
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features Implemented (Phases 1–4)
 
-## React Compiler
+- **Tactical Reflex Combat (Hybrid Real-Time + 0.08x Slow-Motion):** Hold `Shift` or `Tab` to dilate time, dodge telegraphed boss attacks, line up barefoot stomps, and snatch incoming hazards mid-flight.
+- **Multi-Room Fog-of-War & Boss Set-Pieces:** 5 interconnected rooms per floor across Floor 1 (Tutorial Dungeon), Floor 2 (The Borough & MLM Cult), Floor 3 (Overworld Ruins, Dark Circus & Doomsday Core), and Floor 4 (Iron Tangle Subway & Employee Portal).
+- **Companions & Talk Shows:** Shoulder-mounted Princess Donut, velociraptor Mongo, morphing Katia (`SHIELD` / `RAM` / `ANCHOR` stances via `[V]`), Frost Maiden Elle, and inter-floor Odette talk show broadcasts.
+- **Graphics & Procedural Audio (Phase 3):** Layered paper-doll rigs showing equipped gear (and bare feet vs. boots), per-floor baked tilesets with parallax star dome and subway tracks, radial darkness lighting with point lights/particles/decals, per-speaker voice-blip synth, and ambient floor loops.
+- **Stasis Physics 2.0 & Borant Patch v4.12 (Phase 4):** Catch enemy-thrown goblin grenades, capturable arcane orbs, and explosive barrels with `[F]`, preserving fuse ms, temperature, and vector. Starting Floor 3, Borant Patch v4.12 requires Empty Glass Flasks to bottle volatile liquids.
+- **Usage-Based Skills (Lvl 1–15 / Primal Lvl 20):** Six organic skills (*Explosives Handling*, *Foot-to-Face Pugilism*, *Magic Missile*, *Trap Disarming*, *Armor Mass Control*, *Crowd Work*) with milestone mutations at Levels 5, 10, 15, and Primal-only Level 20 capstones.
+- **Bopca Diner, Vendors & Crafting Benches:** Spend Gold on floor-duration Bopca meals, neutral Borant vending, alignment-unlocked **Desperado Club** / **Club Vanquisher** merchants, **Mordecai's Alchemy Bench**, and **Carl's Sapper Table**.
+- **System AI Director 2.0:** 36 behavioral achievement triggers, adaptive loot boxes, dynamic playstyle mutations, anti-camping ambushes, covert *Dungeon Anarchist's Cookbook*, and live mid-combat **Sponsor Challenges**.
+- **Cloud Persistence:** Firebase Auth (Google Sign-In) + Firestore for shared *Cookbook* notes (`cookbook_notes`) and the Galactic Hall of Records (`crawler_runs`), served from Google Cloud Run.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Controls
 
-## Expanding the Oxlint configuration
+| Action | Key / Mouse |
+| --- | --- |
+| Move | `WASD` / Arrow Keys |
+| Gauntlet Jab | Left Click |
+| Barefoot Smush Stomp AoE | `Space` |
+| Donut Magic Missiles | `Q` / Right Click |
+| Mongo Pounce / Open Safe Room | `E` |
+| Tactical Reflex (0.08x Time) | Hold `Shift` / `Tab` |
+| Light Dynamite (2.2s fuse) | `G` |
+| Capture Hazard to Stasis | `F` |
+| Throw Next Stasis Hazard | `T` |
+| Cycle Katia Stance (F3+) | `V` |
+| Sanitation Violation (F1–F2) | `X` |
+| Potion Belt (Phase / Regen / Mana) | `1` / `2` / `3` |
+| Spatial Inventory & Skills | `I` |
+| Anarchist's Cookbook (once unlocked) | `C` |
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Tech Stack
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+- **Frontend:** React 19, TypeScript, Vite 8, HTML5 Canvas 2D, Web Audio API, Vanilla CSS
+- **Backend / Hosting:** Node.js static server (`server.js`), Google Cloud Run, Firebase Auth, Cloud Firestore
+
+## Local Development
+
+```bash
+npm install
+npm run dev      # Start Vite dev server
+npm run build    # Type-check & build production bundle
+npm run lint     # Run oxlint
+npm start        # Serve ./dist on PORT (default 8080)
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.

@@ -5,6 +5,7 @@ import { soundEngine } from './audio/SoundEngine';
 import { voiceSynth } from './audio/VoiceSynth';
 import { CookbookModal } from './components/CookbookModal';
 import { Floor3ClassModal } from './components/Floor3ClassModal';
+import { InventorySkillsModal } from './components/InventorySkillsModal';
 import { MinimapHUD } from './components/MinimapHUD';
 import { OdetteTalkShowModal } from './components/OdetteTalkShowModal';
 import { PortraitAvatar } from './components/PortraitAvatar';
@@ -35,6 +36,7 @@ export default function App() {
   const [started, setStarted] = useState(false);
   const [safeRoomOpen, setSafeRoomOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
+  const [bagOpen, setBagOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [activeToastId, setActiveToastId] = useState<string | null>(null);
 
@@ -122,7 +124,7 @@ export default function App() {
       last = now;
       const sim = simRef.current!;
 
-      if (!safeRoomOpen && !cookbookOpen) {
+      if (!safeRoomOpen && !cookbookOpen && !bagOpen) {
         sim.update(dt);
       }
 
@@ -142,7 +144,7 @@ export default function App() {
 
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [started, safeRoomOpen, cookbookOpen]);
+  }, [started, safeRoomOpen, cookbookOpen, bagOpen]);
 
   useEffect(() => {
     if (!started) return;
@@ -153,6 +155,11 @@ export default function App() {
       if (e.code === 'Escape') {
         setSafeRoomOpen(false);
         setCookbookOpen(false);
+        setBagOpen(false);
+        return;
+      }
+      if (e.code === 'KeyI') {
+        setBagOpen((v) => !v);
         return;
       }
       if (e.code === 'KeyE') {
@@ -290,11 +297,21 @@ export default function App() {
             </span>
           </div>
           <div className="metric-chip">
+            <span className="lbl">GOLD</span>
+            <span className="val" style={{ color: 'var(--accent-amber)' }}>
+              {snap.stats.gold}g
+            </span>
+          </div>
+          <div className="metric-chip">
             <span className="lbl">FLOOR COLLAPSE</span>
             <span className="val" style={{ color: snap.collapseSeconds < 45 ? 'var(--accent-crimson)' : 'var(--accent-amber)' }}>
               {mins}:{secs}
             </span>
           </div>
+
+          <button id="btn-open-bag" className="btn-ghost" onClick={() => setBagOpen(true)}>
+            Bag &amp; Skills [I]
+          </button>
 
           <button
             id="btn-open-saferoom"
@@ -355,6 +372,76 @@ export default function App() {
               }}
               onContextMenu={(e) => e.preventDefault()}
             />
+
+            {snap.activeChallenge && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 12,
+                  left: 12,
+                  maxWidth: 290,
+                  background: 'rgba(10, 14, 22, 0.88)',
+                  border: '1px solid var(--accent-amber)',
+                  borderRadius: 8,
+                  padding: '8px 11px',
+                  pointerEvents: 'none',
+                  boxShadow: '0 8px 20px rgba(0,0,0,0.45)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--accent-amber)', fontWeight: 700 }}>
+                  <span>SPONSOR: {snap.activeChallenge.sponsorName.toUpperCase()}</span>
+                  <span>{Math.ceil(snap.activeChallenge.timeRemaining)}s</span>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.82rem', margin: '2px 0' }}>{snap.activeChallenge.title}</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: 5 }}>
+                  {snap.activeChallenge.description}
+                </div>
+                <div className="bar-track" style={{ marginBottom: 4 }}>
+                  <div
+                    className="bar-fill"
+                    style={{
+                      width: `${Math.min(100, (snap.activeChallenge.progress / snap.activeChallenge.target) * 100)}%`,
+                      background: 'var(--accent-amber)',
+                    }}
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--accent-emerald)' }}>
+                  <span>Progress: {snap.activeChallenge.progress}/{snap.activeChallenge.target}</span>
+                  <span>+{snap.activeChallenge.goldReward}g • {snap.activeChallenge.rewardTier} Box</span>
+                </div>
+              </div>
+            )}
+
+            {snap.corporatePatchNotice && (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: 14,
+                  left: 14,
+                  right: 14,
+                  background: 'rgba(69, 10, 10, 0.94)',
+                  border: '1px solid var(--accent-crimson)',
+                  borderRadius: 8,
+                  padding: '9px 12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  zIndex: 4,
+                }}
+              >
+                <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: '#fecaca' }}>
+                  {snap.corporatePatchNotice}
+                </span>
+                <button
+                  className="btn-ghost"
+                  style={{ padding: '3px 9px', fontSize: '0.7rem', flexShrink: 0 }}
+                  onClick={() => sim.dismissPatchNotice()}
+                >
+                  Acknowledge
+                </button>
+              </div>
+            )}
 
             {activeToast && (
               <div className="achievement-overlay">
@@ -634,6 +721,47 @@ export default function App() {
               </div>
             </div>
 
+            {/* Hotkey Potion Belt + Active Meal Buff */}
+            <div style={{ marginTop: 9, paddingTop: 8, borderTop: '1px solid var(--line-subtle)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                {(
+                  [
+                    ['phase_step', '[1] Phase', 'potion_phase_step'],
+                    ['troll_blood', '[2] Regen', 'potion_troll_blood'],
+                    ['mana_surge', '[3] Mana', 'potion_mana_surge'],
+                  ] as const
+                ).map(([effect, label, itemId]) => {
+                  const count = snap.inventory.find((i) => i.id === itemId)?.count ?? 0;
+                  return (
+                    <button
+                      key={effect}
+                      className="btn-ghost"
+                      disabled={count <= 0}
+                      style={{ padding: '4px 3px', fontSize: '0.67rem', fontFamily: 'var(--font-mono)' }}
+                      onClick={() => sim.usePotion(effect)}
+                    >
+                      {label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+              {snap.stats.activeMealBuff && (
+                <div style={{ marginTop: 5, fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-emerald)' }}>
+                  Meal: {snap.stats.activeMealBuff.name}
+                </div>
+              )}
+              {snap.stats.phaseStepTimer > 0 && (
+                <div style={{ marginTop: 2, fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-cyan)' }}>
+                  Phase-Step: {snap.stats.phaseStepTimer.toFixed(1)}s
+                </div>
+              )}
+              {snap.stats.trollRegenTimer > 0 && (
+                <div style={{ marginTop: 2, fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-emerald)' }}>
+                  Troll-Blood: {snap.stats.trollRegenTimer.toFixed(1)}s
+                </div>
+              )}
+            </div>
+
             {snap.katiaUnlocked && (
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line-subtle)', fontSize: '0.73rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -754,6 +882,10 @@ export default function App() {
             sim.stats.conductorHatEquipped = !sim.stats.conductorHatEquipped;
             setSnap(sim.getSnapshot());
           }}
+          onBuyMeal={(id) => sim.buyMeal(id)}
+          onBuyShopItem={(id) => sim.buyShopItem(id)}
+          onCraftAlchemy={(id) => sim.craftAlchemy(id)}
+          onCraftSapper={(id) => sim.craftSapper(id)}
         />
       )}
 
@@ -768,6 +900,15 @@ export default function App() {
         <Floor3ClassModal
           scores={scores}
           onConfirm={(race, cls, tat) => sim.completeFloor3Selection(race, cls, tat)}
+        />
+      )}
+
+      {bagOpen && (
+        <InventorySkillsModal
+          snap={snap}
+          onClose={() => setBagOpen(false)}
+          onUsePotion={(eff) => sim.usePotion(eff)}
+          onPrioritizeBomb={(id) => sim.prioritizeStasisBomb(id)}
         />
       )}
 

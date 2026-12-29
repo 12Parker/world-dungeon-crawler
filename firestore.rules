@@ -1,0 +1,99 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection cookbook_notes (ID: auto) -> fields:
+//    ownerId: string (required, immutable, size 1..128),
+//    authorCrawler: string (required, size 1..80),
+//    edition: string (required, size 1..60),
+//    title: string (required, size 1..120),
+//    body: string (required, size 1..1200),
+//    isPublic: bool (required),
+//    createdAt: timestamp (required, immutable)
+// 2. Collection crawler_runs (ID: auto) -> fields:
+//    ownerId: string (required, immutable, size 1..128),
+//    crawlerName: string (required, size 1..80),
+//    floorReached: number (required, int 1..4),
+//    dominantArchetype: string (required, size 1..60),
+//    peakViewers: number (required, >= 0 && <= 1000000000),
+//    victory: bool (required),
+//    isPublic: bool (required),
+//    createdAt: timestamp (required, immutable)
+//
+// Access Matrix:
+// - cookbook_notes: get/list -> authenticated user if resource.data.isPublic == true || resource.data.ownerId == request.auth.uid;
+//   create -> authenticated user (ownerId == request.auth.uid); update -> owner (immutable ownerId, createdAt); delete -> owner
+// - crawler_runs: get/list -> authenticated user if resource.data.isPublic == true || resource.data.ownerId == request.auth.uid;
+//   create -> authenticated user (ownerId == request.auth.uid); update -> owner (immutable ownerId, createdAt); delete -> owner
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidCookbookNote(data) {
+      return hasRequiredFields(['ownerId', 'authorCrawler', 'edition', 'title', 'body', 'isPublic', 'createdAt'])
+        && hasOnlyAllowedFields(['ownerId', 'authorCrawler', 'edition', 'title', 'body', 'isPublic', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorCrawler is string && data.authorCrawler.size() >= 1 && data.authorCrawler.size() <= 80
+        && data.edition is string && data.edition.size() >= 1 && data.edition.size() <= 60
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1200
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCrawlerRun(data) {
+      return hasRequiredFields(['ownerId', 'crawlerName', 'floorReached', 'dominantArchetype', 'peakViewers', 'victory', 'isPublic', 'createdAt'])
+        && hasOnlyAllowedFields(['ownerId', 'crawlerName', 'floorReached', 'dominantArchetype', 'peakViewers', 'victory', 'isPublic', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.crawlerName is string && data.crawlerName.size() >= 1 && data.crawlerName.size() <= 80
+        && data.floorReached is int && data.floorReached >= 1 && data.floorReached <= 4
+        && data.dominantArchetype is string && data.dominantArchetype.size() >= 1 && data.dominantArchetype.size() <= 60
+        && data.peakViewers is number && data.peakViewers >= 0 && data.peakViewers <= 1000000000
+        && data.victory is bool
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    match /cookbook_notes/{noteId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidCookbookNote(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidCookbookNote(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /crawler_runs/{runId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidCrawlerRun(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidCrawlerRun(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

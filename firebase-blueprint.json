@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "CookbookNote": {
+      "title": "Dungeon Anarchist Cookbook Note",
+      "description": "Covert cross-crawler resistance note inscribed into the 25th Edition Dungeon Anarchist's Cookbook.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the crawler who inscribed the note",
+          "maxLength": 128
+        },
+        "authorCrawler": {
+          "type": "string",
+          "description": "Display handle of the crawler author",
+          "maxLength": 80
+        },
+        "edition": {
+          "type": "string",
+          "description": "Cookbook edition label",
+          "maxLength": 60
+        },
+        "title": {
+          "type": "string",
+          "description": "Short tactical recipe or boss exploit title",
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "description": "Detailed tactical warning or fuse exploit instructions",
+          "maxLength": 1200
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the note is shared across authenticated crawlers"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": ["ownerId", "authorCrawler", "edition", "title", "body", "isPublic", "createdAt"]
+    },
+    "CrawlerRun": {
+      "title": "Crawler Run Telemetry Record",
+      "description": "Syndicate broadcast record of a completed or fallen crawler run across Floors 1-4.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player",
+          "maxLength": 128
+        },
+        "crawlerName": {
+          "type": "string",
+          "description": "Crawler display name",
+          "maxLength": 80
+        },
+        "floorReached": {
+          "type": "number",
+          "description": "Highest floor reached (1 to 4)"
+        },
+        "dominantArchetype": {
+          "type": "string",
+          "description": "Observed System AI behavioral archetype",
+          "maxLength": 60
+        },
+        "peakViewers": {
+          "type": "number",
+          "description": "Peak galactic broadcast viewer count"
+        },
+        "victory": {
+          "type": "boolean",
+          "description": "Whether the crawler cleared Floor 4 (The Iron Tangle)"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the run appears on the shared Galactic Hall of Records"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": ["ownerId", "crawlerName", "floorReached", "dominantArchetype", "peakViewers", "victory", "isPublic", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/cookbook_notes/{noteId}": {
+      "schema": "CookbookNote",
+      "description": "Shared covert resistance notes in the Dungeon Anarchist's Cookbook"
+    },
+    "/crawler_runs/{runId}": {
+      "schema": "CrawlerRun",
+      "description": "Galactic broadcast records of crawler runs through Floors 1-4"
+    }
+  }
+}

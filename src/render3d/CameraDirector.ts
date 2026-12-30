@@ -14,11 +14,11 @@ export class CameraDirector {
   // Free-orbit state (user-requested BG3 style!)
   public yaw = 0; // radians around Y axis
   public pitch = 0.86; // ~49° elevated isometric pitch
-  public distance = 16.5;
+  public distance = 17.5;
 
   private targetYaw = 0;
   private targetPitch = 0.86;
-  private targetDistance = 16.5;
+  private targetDistance = 17.5;
 
   private currentPos = new THREE.Vector3(0, 12, 12);
   private currentLook = new THREE.Vector3(0, 0.8, 0);
@@ -35,13 +35,13 @@ export class CameraDirector {
   }
 
   public zoomBy(delta: number): void {
-    this.targetDistance = Math.max(4.5, Math.min(28, this.targetDistance + delta));
+    this.targetDistance = Math.max(4.5, Math.min(34, this.targetDistance + delta));
   }
 
   public setOrbit(yaw?: number, pitch?: number, distance?: number, snap = false): void {
     if (yaw !== undefined) this.targetYaw = yaw;
     if (pitch !== undefined) this.targetPitch = Math.max(0.28, Math.min(1.28, pitch));
-    if (distance !== undefined) this.targetDistance = Math.max(4.5, Math.min(30, distance));
+    if (distance !== undefined) this.targetDistance = Math.max(4.5, Math.min(34, distance));
     if (snap) {
       this.yaw = this.targetYaw;
       this.pitch = this.targetPitch;
@@ -53,7 +53,7 @@ export class CameraDirector {
   public resetOrbit(): void {
     this.targetYaw = 0;
     this.targetPitch = 0.86;
-    this.targetDistance = 16.5;
+    this.targetDistance = 17.5;
   }
 
   public setDialogueFocus(playerPos: THREE.Vector3, speakerPos: THREE.Vector3): void {

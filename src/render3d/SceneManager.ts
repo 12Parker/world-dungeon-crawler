@@ -59,6 +59,8 @@ export class SceneManager {
   private enemyMeshes = new Map<string, THREE.Group>();
   private barrelMeshes = new Map<string, THREE.Group>();
   private junkMeshes = new Map<string, THREE.Mesh>();
+  private poiMeshes = new Map<string, THREE.Group>();
+  private groundLootMeshes = new Map<string, THREE.Group>();
   private bombMeshes = new Map<string, THREE.Mesh>();
   private projMeshes = new Map<string, THREE.Mesh>();
   private telegraphGroup = new THREE.Group();
@@ -83,23 +85,23 @@ export class SceneManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.32;
 
-    this.camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.2, 120);
+    this.camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.2, 130);
     this.scene.background = new THREE.Color(0x131110);
-    this.scene.fog = new THREE.FogExp2(0x131110, 0.014);
+    this.scene.fog = new THREE.FogExp2(0x131110, 0.011);
 
     this.ambientLight = new THREE.HemisphereLight(0xe0ecff, 0x3f3126, 1.12);
     this.scene.add(this.ambientLight);
 
     this.keyLight = new THREE.DirectionalLight(0xffe4b8, 1.75);
-    this.keyLight.position.set(12, 22, 10);
+    this.keyLight.position.set(14, 24, 12);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
     this.keyLight.shadow.camera.near = 2;
-    this.keyLight.shadow.camera.far = 55;
-    this.keyLight.shadow.camera.left = -20;
-    this.keyLight.shadow.camera.right = 20;
-    this.keyLight.shadow.camera.top = 15;
-    this.keyLight.shadow.camera.bottom = -15;
+    this.keyLight.shadow.camera.far = 65;
+    this.keyLight.shadow.camera.left = -26;
+    this.keyLight.shadow.camera.right = 26;
+    this.keyLight.shadow.camera.top = 18;
+    this.keyLight.shadow.camera.bottom = -18;
     this.scene.add(this.keyLight);
 
     this.playerLight = new THREE.PointLight(0xffd28a, 18, 18, 1.5);
@@ -160,6 +162,10 @@ export class SceneManager {
     this.barrelMeshes.clear();
     for (const m of this.junkMeshes.values()) this.scene.remove(m);
     this.junkMeshes.clear();
+    for (const m of this.poiMeshes.values()) this.scene.remove(m);
+    this.poiMeshes.clear();
+    for (const m of this.groundLootMeshes.values()) this.scene.remove(m);
+    this.groundLootMeshes.clear();
     for (const m of this.bombMeshes.values()) this.scene.remove(m);
     this.bombMeshes.clear();
     for (const m of this.projMeshes.values()) this.scene.remove(m);
@@ -492,18 +498,173 @@ export class SceneManager {
         this.junkMeshes.delete(id);
       }
     }
-    for (const j of rs.junk) {
-      let mesh = this.junkMeshes.get(j.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.32, 0.22, 0.32),
-          new THREE.MeshStandardMaterial({ color: 0xcbd5e1, emissive: 0x475569, emissiveIntensity: 0.35 }),
-        );
-        this.junkMeshes.set(j.id, mesh);
-        this.scene.add(mesh);
+
+    // 5b. Interactive World Points of Interest (POIs)
+    const pIds = new Set(rs.pois.map((p) => p.id));
+    for (const [id, m] of this.poiMeshes) {
+      if (!pIds.has(id)) {
+        this.scene.remove(m);
+        this.poiMeshes.delete(id);
       }
-      mesh.position.set(toWorldX(j.x), 0.22 + Math.sin(t * 4 + j.x) * 0.06, toWorldZ(j.y));
-      mesh.rotation.y = t * 1.4;
+    }
+    for (const poi of rs.pois) {
+      let holder = this.poiMeshes.get(poi.id);
+      if (!holder) {
+        holder = new THREE.Group();
+        holder.position.set(toWorldX(poi.x), 0, toWorldZ(poi.y));
+        const ringColor =
+          poi.kind === 'field_workbench'
+            ? 0x38bdf8
+            : poi.kind === 'broadcast_beacon'
+            ? 0x22d3ee
+            : poi.kind === 'moonshine_tap'
+            ? 0xa3e635
+            : 0xfacc15;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.68, 0.86, 28),
+          new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.04;
+        ring.name = 'poi_ring';
+        holder.add(ring);
+
+        const modelHolder = new THREE.Group();
+        modelHolder.rotation.y = poi.rot ?? 0;
+        modelHolder.name = 'poi_model';
+        holder.add(modelHolder);
+
+        const glbSpec: { key: string; h: number } =
+          poi.kind === 'loot_chest'
+            ? { key: 'prop_chest', h: 0.92 }
+            : poi.kind === 'supply_crates'
+            ? { key: 'prop_crates', h: 1.25 }
+            : poi.kind === 'rubble_stash'
+            ? { key: 'prop_rubble', h: 0.95 }
+            : poi.kind === 'field_workbench'
+            ? { key: 'prop_table', h: 0.96 }
+            : poi.kind === 'moonshine_tap'
+            ? { key: 'prop_keg', h: 1.2 }
+            : poi.kind === 'broadcast_beacon'
+            ? { key: 'prop_pillar', h: 1.6 }
+            : { key: 'prop_chest', h: 0.56 };
+
+        sharedAssetLoader.loadGLB(glbSpec.key).then((res) => {
+          if (!res) return;
+          const norm = normalizeModel(res.scene, glbSpec.h);
+          modelHolder.add(norm);
+        });
+
+        if (poi.kind === 'broadcast_beacon') {
+          const crystal = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.28),
+            new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.8 }),
+          );
+          crystal.position.y = 2.05;
+          crystal.name = 'beacon_crystal';
+          holder.add(crystal);
+        }
+
+        this.poiMeshes.set(poi.id, holder);
+        this.scene.add(holder);
+      }
+
+      const active = poi.kind === 'field_workbench' || !poi.looted;
+      const ring = holder.getObjectByName('poi_ring') as THREE.Mesh | undefined;
+      if (ring) {
+        ring.visible = active;
+        if (active) {
+          const s = 1 + Math.sin(t * 3.8 + poi.x * 0.05) * 0.08;
+          ring.scale.set(s, s, 1);
+        }
+      }
+      const crystal = holder.getObjectByName('beacon_crystal') as THREE.Mesh | undefined;
+      if (crystal) {
+        crystal.rotation.y = t * 2.4;
+        crystal.position.y = 2.05 + Math.sin(t * 3.2) * 0.1;
+        (crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 1.8 : 0.25;
+      }
+      const modelHolder = holder.getObjectByName('poi_model') as THREE.Group | undefined;
+      if (modelHolder) {
+        if (poi.kind === 'supply_crates' && poi.looted) {
+          modelHolder.scale.set(1.15, 0.22, 1.15);
+        } else {
+          modelHolder.scale.set(1, 1, 1);
+        }
+      }
+    }
+
+    // 5c. Physical Ground Loot Drops (with rarity light spires!)
+    const glIds = new Set(rs.groundLoot.map((g) => g.id));
+    for (const [id, m] of this.groundLootMeshes) {
+      if (!glIds.has(id)) {
+        this.scene.remove(m);
+        this.groundLootMeshes.delete(id);
+      }
+    }
+    for (const g of rs.groundLoot) {
+      let grp = this.groundLootMeshes.get(g.id);
+      if (!grp) {
+        grp = new THREE.Group();
+        const col = new THREE.Color(g.color);
+        let coreMesh: THREE.Mesh;
+        if (g.kind === 'gold') {
+          coreMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.2, 0.12, 12),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.9, metalness: 0.85, roughness: 0.2 }),
+          );
+        } else if (g.kind === 'powder') {
+          coreMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.18, 0.34, 10),
+            new THREE.MeshStandardMaterial({ color: 0xea580c, emissive: 0xf97316, emissiveIntensity: 0.85, roughness: 0.45 }),
+          );
+        } else if (g.kind === 'flask' || g.kind === 'potion') {
+          coreMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.09, 0.18, 0.36, 12),
+            new THREE.MeshStandardMaterial({
+              color: col,
+              emissive: col,
+              emissiveIntensity: g.kind === 'potion' ? 1.15 : 0.75,
+              transparent: true,
+              opacity: 0.88,
+              roughness: 0.18,
+            }),
+          );
+        } else {
+          coreMesh = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.19),
+            new THREE.MeshStandardMaterial({ color: col, emissive: 0x64748b, emissiveIntensity: 0.5, metalness: 0.7, roughness: 0.3 }),
+          );
+        }
+        coreMesh.name = 'loot_core';
+        grp.add(coreMesh);
+
+        // Vertical rarity light spire
+        const spireH = g.kind === 'potion' ? 1.65 : g.kind === 'gold' ? 0.65 : 1.15;
+        const spire = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.018, 0.045, spireH, 6),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: g.kind === 'gold' ? 0.35 : 0.55 }),
+        );
+        spire.position.y = spireH * 0.5;
+        grp.add(spire);
+
+        const pad = new THREE.Mesh(
+          new THREE.RingGeometry(0.18, 0.27, 16),
+          new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
+        );
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.y = 0.035;
+        grp.add(pad);
+
+        this.groundLootMeshes.set(g.id, grp);
+        this.scene.add(grp);
+      }
+      grp.position.set(toWorldX(g.x), 0, toWorldZ(g.y));
+      const core = grp.getObjectByName('loot_core');
+      if (core) {
+        core.position.y = 0.26 + Math.sin(t * 4.2 + g.x * 0.2) * 0.08;
+        core.rotation.y = t * 1.9;
+      }
     }
 
     const bmIds = new Set(rs.bombs.map((b) => b.id));

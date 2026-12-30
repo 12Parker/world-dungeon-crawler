@@ -4,13 +4,13 @@
  * match GameSimulation collision coordinates 100%.
  */
 import * as THREE from 'three';
-import type { RoomBlueprint } from '../engine/FloorGenerator';
+import { ROOM_HEIGHT, ROOM_WIDTH, type RoomBlueprint } from '../engine/FloorGenerator';
 import { normalizeModel, sharedAssetLoader } from './AssetLoader';
 import type { ProceduralPBRTextures } from './ProceduralPBRTextures';
 
 export const WORLD_SCALE = 36; // 36px (2D) = 1.0m (3D)
-export const ROOM_PX_W = 1040;
-export const ROOM_PX_H = 620;
+export const ROOM_PX_W = ROOM_WIDTH;
+export const ROOM_PX_H = ROOM_HEIGHT;
 
 export function toWorldX(px: number): number {
   return (px - ROOM_PX_W / 2) / WORLD_SCALE;
@@ -75,8 +75,8 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
       const tileGeom = found.geometry.clone();
       tileGeom.translate(-cxRaw, -bbox.max.y, -czRaw);
       const mat = Array.isArray(found.material) ? found.material[0] : found.material;
-      const cols = 5;
-      const rows = 3;
+      const cols = 7;
+      const rows = 4;
       const tileW = rw / cols;
       const tileD = rd / rows;
       const tileH = 0.22;
@@ -390,12 +390,13 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     }
   }
 
-  // Always place 2 warm standing brazier torches along the north wall of Floor 1 rooms
+  // Always place warm standing brazier torches along the north wall of Floor 1 rooms
   if (bp.theme === 'cinderblock') {
-    for (const offset of [-6.8, 6.8]) {
+    for (const offset of [-13.5, -5.8, 5.8, 13.5]) {
+      if (bp.doors.N && Math.abs(offset) < 2.6) continue;
       const tx = offset;
       const tz = -rd / 2 + 0.85;
-      const tLight = new THREE.PointLight(0xffae42, 15, 14, 1.6);
+      const tLight = new THREE.PointLight(0xffae42, 15, 16, 1.55);
       tLight.position.set(tx, 1.85, tz);
       group.add(tLight);
       torchLights.push(tLight);
@@ -479,25 +480,7 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     group.add(portalRing);
   }
 
-  // 9. Atmospheric non-colliding corner props (KayKit Dungeon Remastered)
-  if (bp.theme !== 'iron_tangle_train') {
-    const cornerProps: [string, number, number, number, number][] = [
-      ['prop_crates', -rw / 2 + 1.4, -rd / 2 + 1.35, 1.55, 0.3],
-      ['prop_rubble', rw / 2 - 1.55, -rd / 2 + 1.3, 0.95, 0.9],
-      ['prop_chest', rw / 2 - 1.65, rd / 2 - 1.4, 0.85, -0.5],
-      ['prop_rubble', -rw / 2 + 1.6, rd / 2 - 1.35, 0.85, 2.1],
-    ];
-    for (const [key, px, pz, h, rot] of cornerProps) {
-      if (bp.safeRoom && px < -rw / 4 && pz < -rd / 6) continue;
-      sharedAssetLoader.loadGLB(key).then((res) => {
-        if (!res) return;
-        const norm = normalizeModel(res.scene, h);
-        norm.position.set(px, 0, pz);
-        norm.rotation.y = rot;
-        group.add(norm);
-      });
-    }
-  }
+  // Interactive corner POIs (chests, crates, rubble, workbenches, beacons) now render via SceneManager.
 
   return { group, stairRing, portalRing, trackLightGroup, vatBubbles, torchLights };
 }

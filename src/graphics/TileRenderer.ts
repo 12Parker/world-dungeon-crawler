@@ -7,7 +7,7 @@
  * Floor 3: overworld ruins under a starry dome; the circus room gets a big-top tent floor.
  * Floor 4: Iron Tangle subway car interior with poles, seats, and track parallax.
  */
-import type { RoomBlueprint, WallRect } from '../engine/FloorGenerator';
+import { ROOM_HEIGHT, ROOM_WIDTH, type RoomBlueprint, type WallRect } from '../engine/FloorGenerator';
 
 type Theme = RoomBlueprint['theme'];
 
@@ -37,8 +37,8 @@ export class TileRenderer {
 
   constructor() {
     const rnd = mulberry32(1337);
-    for (let i = 0; i < 140; i++) {
-      this.stars.push({ x: rnd() * 1040, y: rnd() * 620, r: rnd() * 1.6 + 0.3, tw: rnd() * 6, depth: rnd() * 0.8 + 0.2 });
+    for (let i = 0; i < 180; i++) {
+      this.stars.push({ x: rnd() * ROOM_WIDTH, y: rnd() * ROOM_HEIGHT, r: rnd() * 1.6 + 0.3, tw: rnd() * 6, depth: rnd() * 0.8 + 0.2 });
     }
   }
 

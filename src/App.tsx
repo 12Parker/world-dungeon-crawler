@@ -25,6 +25,7 @@ const OdetteTalkShowModal = lazy(() => import('./components/OdetteTalkShowModal'
 const SafeRoomModal = lazy(() => import('./components/SafeRoomModal').then((m) => ({ default: m.SafeRoomModal })));
 const TransitBoardModal = lazy(() => import('./components/TransitBoardModal').then((m) => ({ default: m.TransitBoardModal })));
 const DiceCheckOverlay = lazy(() => import('./render3d/DiceCheckOverlay').then((m) => ({ default: m.DiceCheckOverlay })));
+import { ROOM_HEIGHT, ROOM_WIDTH } from './engine/FloorGenerator';
 import { GameSimulation, type UIStateSnapshot } from './engine/GameSimulation';
 import {
   auth,
@@ -51,6 +52,7 @@ export default function App() {
   const [safeRoomOpen, setSafeRoomOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
+  const [bagInitialTab, setBagInitialTab] = useState<'inventory' | 'skills' | 'crafting'>('inventory');
   const [transitOpen, setTransitOpen] = useState(false);
   const [touchMode, setTouchMode] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches,
@@ -99,6 +101,7 @@ export default function App() {
       | 'stomp'
       | 'missiles'
       | 'pounce'
+      | 'interact'
       | 'katiaStance'
       | 'openBag'
       | 'openDialogue'
@@ -135,9 +138,19 @@ export default function App() {
         if (action === 'attack') sim.triggerGauntletAttack();
         else if (action === 'stomp') sim.triggerBarefootStomp();
         else if (action === 'missiles') sim.triggerDonutMissiles();
-        else if (action === 'pounce') sim.triggerMongoPounce();
+        else if (action === 'pounce') sim.triggerMongoPounce(true);
+        else if (action === 'interact') {
+          const res = sim.interactNearby();
+          if (res.openedCrafting) {
+            setBagInitialTab('crafting');
+            setBagOpen(true);
+          }
+        }
         else if (action === 'katiaStance') sim.cycleKatiaStance();
-        else if (action === 'openBag') setBagOpen(true);
+        else if (action === 'openBag') {
+          setBagInitialTab('inventory');
+          setBagOpen(true);
+        }
         else if (action === 'openDialogue') setDialogueOpen(true);
         else if (action === 'openSafeRoom') setSafeRoomOpen(true);
         else if (action === 'closeModals') {
@@ -178,6 +191,7 @@ export default function App() {
           player: { x: sim.player.x, y: sim.player.y, facingAngle: sim.player.facingAngle },
           assets: sharedAssetLoader.getStats(),
           scene: sceneMgrRef.current?.getDebugState() ?? null,
+          room: sim.getDebugRoomState(),
         };
       },
     };
@@ -335,6 +349,28 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [started, render3D, safeRoomOpen, cookbookOpen, bagOpen, transitOpen, dialogueOpen, activeCheck]);
 
+  const handleWorldInteract = () => {
+    const sim = simRef.current;
+    if (!sim) return;
+    const res = sim.interactNearby();
+    if (res.openedCrafting) {
+      setBagInitialTab('crafting');
+      setBagOpen(true);
+      setSnap(sim.getSnapshot());
+      return;
+    }
+    if (res.acted) {
+      setSnap(sim.getSnapshot());
+      return;
+    }
+    if (sim.isInSafeRoom()) {
+      setSafeRoomOpen((v) => !v);
+      return;
+    }
+    sim.triggerMongoPounce(true);
+    setSnap(sim.getSnapshot());
+  };
+
   useEffect(() => {
     if (!started) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -366,15 +402,12 @@ export default function App() {
         return;
       }
       if (e.code === 'KeyI') {
+        setBagInitialTab('inventory');
         setBagOpen((v) => !v);
         return;
       }
       if (e.code === 'KeyE') {
-        if (sim.isInSafeRoom()) {
-          setSafeRoomOpen((v) => !v);
-        } else {
-          sim.triggerMongoPounce();
-        }
+        handleWorldInteract();
         return;
       }
       if (e.code === 'KeyC' && sim.stats.cookbookUnlocked) {
@@ -692,6 +725,17 @@ export default function App() {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const pt = sceneMgrRef.current.screenToSimXY(e.clientX, e.clientY, rect);
                     sim.setMouseWorld(pt.x, pt.y);
+                    const hit = sim.tryInteractAtPoint(pt.x, pt.y);
+                    if (hit.openedCrafting) {
+                      setBagInitialTab('crafting');
+                      setBagOpen(true);
+                      setSnap(sim.getSnapshot());
+                      return;
+                    }
+                    if (hit.acted) {
+                      setSnap(sim.getSnapshot());
+                      return;
+                    }
                   }
                   sim.triggerGauntletAttack();
                 }
@@ -731,7 +775,7 @@ export default function App() {
                 zIndex: 5,
               }}
             >
-              Drag R-Click / M-Click / [Z][U]: Orbit • Scroll: Zoom • [Home]: Reset
+              [E]: Loot/Use • Drag R-Click / M-Click / [Z][U]: Orbit • Scroll: Zoom • [Home]: Reset
             </div>
 
             {playtestMode && (
@@ -843,7 +887,7 @@ export default function App() {
             {/* Bottom-Left Vertical Party Portrait Rail */}
             {!dialogueOpen && (
               <div className="bg3-party-rail">
-                <div className="bg3-portrait-card" style={{ cursor: 'pointer' }} onClick={() => setBagOpen(true)}>
+                <div className="bg3-portrait-card" style={{ cursor: 'pointer' }} onClick={() => { setBagInitialTab('inventory'); setBagOpen(true); }}>
                   <PortraitAvatar id="carl_donut" />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '0.74rem', fontWeight: 700 }}>Carl &amp; Donut (L{snap.stats.level})</div>
@@ -881,6 +925,10 @@ export default function App() {
             {!dialogueOpen && (
               <div className="bg3-action-tray">
                 <div className="bg3-tray-row">
+                  <button className="bg3-slot-btn" onClick={handleWorldInteract}>
+                    <span className="bg3-slot-key" style={{ color: 'var(--accent-amber)' }}>E</span>
+                    <span>Loot/Use</span>
+                  </button>
                   <button className="bg3-slot-btn" onClick={() => sim.triggerGauntletAttack()}>
                     <span className="bg3-slot-key">L-CLK</span>
                     <span>Jab</span>
@@ -1013,15 +1061,35 @@ export default function App() {
               <div className="canvas-frame">
                 <canvas
                   ref={canvasRef}
-                  width={1040}
-                  height={620}
+                  width={ROOM_WIDTH}
+                  height={ROOM_HEIGHT}
                   className="game-canvas"
                   onMouseMove={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
-                    sim.setMouseWorld((e.clientX - rect.left) * (1040 / rect.width), (e.clientY - rect.top) * (620 / rect.height));
+                    sim.setMouseWorld(
+                      (e.clientX - rect.left) * (sim.graph.width / rect.width),
+                      (e.clientY - rect.top) * (sim.graph.height / rect.height),
+                    );
                   }}
                   onMouseDown={(e) => {
-                    if (e.button === 0) sim.triggerGauntletAttack();
+                    if (e.button === 0) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const wx = (e.clientX - rect.left) * (sim.graph.width / rect.width);
+                      const wy = (e.clientY - rect.top) * (sim.graph.height / rect.height);
+                      sim.setMouseWorld(wx, wy);
+                      const hit = sim.tryInteractAtPoint(wx, wy);
+                      if (hit.openedCrafting) {
+                        setBagInitialTab('crafting');
+                        setBagOpen(true);
+                        setSnap(sim.getSnapshot());
+                        return;
+                      }
+                      if (hit.acted) {
+                        setSnap(sim.getSnapshot());
+                        return;
+                      }
+                      sim.triggerGauntletAttack();
+                    }
                     if (e.button === 2) sim.triggerDonutMissiles();
                   }}
                   onContextMenu={(e) => e.preventDefault()}
@@ -1110,9 +1178,13 @@ export default function App() {
       {bagOpen && (
         <InventorySkillsModal
           snap={snap}
+          initialTab={bagInitialTab}
           onClose={() => setBagOpen(false)}
           onUsePotion={(eff) => sim.usePotion(eff)}
           onPrioritizeBomb={(id) => sim.prioritizeStasisBomb(id)}
+          onCraftBandage={() => sim.craftFieldBandage()}
+          onCraftAlchemy={(id) => sim.craftAlchemy(id)}
+          onCraftSapper={(id) => sim.craftSapper(id)}
         />
       )}
 

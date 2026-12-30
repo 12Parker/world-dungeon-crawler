@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import type { UIStateSnapshot } from '../engine/GameSimulation';
 import { isWebGL2Available } from '../render3d/SceneManager';
 import { TurntableStage } from '../render3d/TurntableStage';
+import { ALCHEMY_RECIPES, FIELD_BANDAGE_RECIPE, SAPPER_RECIPES } from '../systems/CraftingAndMerchants';
+import { EMPTY_FLASK_ID, GOBLIN_POWDER_ID } from '../systems/InventorySystem';
 import type { InventoryCategory, PotionEffect } from '../types/game';
 
 interface Props {
   snap: UIStateSnapshot;
+  initialTab?: 'inventory' | 'skills' | 'crafting';
   onClose: () => void;
   onUsePotion: (effect: PotionEffect) => void;
   onPrioritizeBomb: (id: string) => void;
+  onCraftBandage: () => { ok: boolean; msg: string };
+  onCraftAlchemy: (recipeId: string) => { ok: boolean; msg: string };
+  onCraftSapper: (recipeId: string) => { ok: boolean; msg: string };
 }
 
 const CATEGORY_LABELS: Record<'all' | InventoryCategory, string> = {
@@ -19,8 +25,18 @@ const CATEGORY_LABELS: Record<'all' | InventoryCategory, string> = {
   junk: 'Junk',
 };
 
-export function InventorySkillsModal({ snap, onClose, onUsePotion, onPrioritizeBomb }: Props) {
-  const [tab, setTab] = useState<'inventory' | 'skills'>('inventory');
+export function InventorySkillsModal({
+  snap,
+  initialTab = 'inventory',
+  onClose,
+  onUsePotion,
+  onPrioritizeBomb,
+  onCraftBandage,
+  onCraftAlchemy,
+  onCraftSapper,
+}: Props) {
+  const [tab, setTab] = useState<'inventory' | 'skills' | 'crafting'>(initialTab);
+  const [craftNotice, setCraftNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'all' | InventoryCategory>('all');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -29,6 +45,9 @@ export function InventorySkillsModal({ snap, onClose, onUsePotion, onPrioritizeB
   const webglOk = isWebGL2Available();
 
   const gearSlots = new Set(snap.equippedGear.map((g) => g.slot));
+  const flaskCount = snap.inventory.find((i) => i.id === EMPTY_FLASK_ID)?.count ?? 0;
+  const powderCount = snap.inventory.find((i) => i.id === GOBLIN_POWDER_ID)?.count ?? 0;
+  const junkCount = snap.inventory.filter((i) => i.category === 'junk').reduce((s, i) => s + i.count, 0);
 
   useEffect(() => {
     if (tab !== 'inventory' || !webglOk || !canvasRef.current) return;
@@ -96,6 +115,8 @@ export function InventorySkillsModal({ snap, onClose, onUsePotion, onPrioritizeB
             <h2 style={{ margin: '4px 0 0', fontSize: '1.25rem' }}>
               {tab === 'inventory'
                 ? 'Carl & Donut — Equipment, Bag & Temporal Stasis'
+                : tab === 'crafting'
+                ? 'Field Crafting — Bandages, Potions & Stasis Bombs'
                 : `Usage-Based Skills (Lvl 1–${cap}${cap === 20 ? ' PRIMAL' : ''})`}
             </h2>
           </div>
@@ -109,9 +130,12 @@ export function InventorySkillsModal({ snap, onClose, onUsePotion, onPrioritizeB
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
           <button className={tab === 'inventory' ? 'btn-primary' : 'btn-ghost'} onClick={() => setTab('inventory')}>
             Equipment &amp; Spatial Vault ({snap.stasisVault.length})
+          </button>
+          <button className={tab === 'crafting' ? 'btn-primary' : 'btn-ghost'} onClick={() => setTab('crafting')}>
+            Crafting ({flaskCount}F / {powderCount}P / {junkCount}J)
           </button>
           <button className={tab === 'skills' ? 'btn-primary' : 'btn-ghost'} onClick={() => setTab('skills')}>
             Skills (Lvl 1–{cap})
@@ -253,6 +277,9 @@ export function InventorySkillsModal({ snap, onClose, onUsePotion, onPrioritizeB
                         <strong>{item.name}</strong>
                         <span style={{ color: 'var(--accent-amber)', fontFamily: 'var(--font-mono)' }}>x{item.count}</span>
                       </div>
+                      <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                        {item.description}
+                      </div>
                       {item.potionEffect && (
                         <button
                           className="btn-primary"
@@ -305,6 +332,88 @@ export function InventorySkillsModal({ snap, onClose, onUsePotion, onPrioritizeB
                     ))}
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        ) : tab === 'crafting' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              <span>Empty Glass Flasks: <strong style={{ color: 'var(--accent-cyan)' }}>{flaskCount}</strong></span>
+              <span>Goblin Blast Powder: <strong style={{ color: 'var(--accent-amber)' }}>{powderCount}</strong></span>
+              <span>Dungeon Junk / Salvage: <strong style={{ color: 'var(--accent-emerald)' }}>{junkCount}</strong></span>
+            </div>
+            {craftNotice && (
+              <div style={{ padding: '7px 10px', borderRadius: 6, background: 'rgba(16,185,129,0.16)', border: '1px solid var(--accent-emerald)', fontSize: '0.78rem', color: '#a7f3d0' }}>
+                {craftNotice}
+              </div>
+            )}
+
+            <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+              <div className="panel-header"><span className="panel-title">Field First Aid</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '8px 10px', background: 'var(--bg-surface)', borderRadius: 6, border: '1px solid var(--line-subtle)' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{FIELD_BANDAGE_RECIPE.name}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{FIELD_BANDAGE_RECIPE.description}</div>
+                  <div style={{ fontSize: '0.69rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: 2 }}>
+                    Cost: {FIELD_BANDAGE_RECIPE.junkNeeded} Dungeon Junk / Salvage
+                  </div>
+                </div>
+                <button
+                  className="btn-primary"
+                  disabled={junkCount < FIELD_BANDAGE_RECIPE.junkNeeded}
+                  style={{ padding: '6px 14px', fontSize: '0.74rem' }}
+                  onClick={() => setCraftNotice(onCraftBandage().msg)}
+                >
+                  Craft &amp; Use
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
+              <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+                <div className="panel-header"><span className="panel-title">Alchemy Potions</span></div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {ALCHEMY_RECIPES.map((r) => {
+                    const can = flaskCount >= r.flasksNeeded && junkCount >= r.junkNeeded && snap.stats.gold >= r.goldCost;
+                    return (
+                      <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '8px 10px', background: 'var(--bg-surface)', borderRadius: 6, border: '1px solid var(--line-subtle)' }}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.8rem' }}>{r.name}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{r.description}</div>
+                          <div style={{ fontSize: '0.67rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: 2 }}>
+                            {r.flasksNeeded} Flask{r.junkNeeded > 0 ? ` + ${r.junkNeeded} Junk` : ''} + {r.goldCost}g
+                          </div>
+                        </div>
+                        <button className="btn-primary" disabled={!can} style={{ padding: '5px 12px', fontSize: '0.72rem' }} onClick={() => setCraftNotice(onCraftAlchemy(r.id).msg)}>
+                          Brew
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
+                <div className="panel-header"><span className="panel-title">Sapper Stasis Bombs (→ [T] Vault)</span></div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {SAPPER_RECIPES.map((r) => {
+                    const can = powderCount >= r.powderNeeded && junkCount >= r.junkNeeded && snap.stats.gold >= r.goldCost;
+                    return (
+                      <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '8px 10px', background: 'var(--bg-surface)', borderRadius: 6, border: '1px solid var(--line-subtle)' }}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.8rem' }}>{r.name}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{r.description}</div>
+                          <div style={{ fontSize: '0.67rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: 2 }}>
+                            {r.powderNeeded} Blast Powder + {r.junkNeeded} Junk
+                          </div>
+                        </div>
+                        <button className="btn-primary" disabled={!can} style={{ padding: '5px 12px', fontSize: '0.72rem' }} onClick={() => setCraftNotice(onCraftSapper(r.id).msg)}>
+                          Craft
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

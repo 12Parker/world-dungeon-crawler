@@ -9,6 +9,7 @@ import {
   ALCHEMY_RECIPES,
   BOPCA_MEALS,
   EMPTY_FLASK_ID,
+  FIELD_BANDAGE_RECIPE,
   GOBLIN_POWDER_ID,
   isShopItemUnlocked,
   SAPPER_RECIPES,
@@ -47,7 +48,24 @@ import {
   generateFloorGraph,
   type JunkPickupDef,
   type RoomBlueprint,
+  type WorldInterestPointDef,
 } from './FloorGenerator';
+
+export type GroundLootKind = 'gold' | 'powder' | 'flask' | 'potion' | 'reagent' | 'junk';
+
+export interface GroundLootItem {
+  id: string;
+  name: string;
+  kind: GroundLootKind;
+  amount: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  potionEffect?: PotionEffect;
+  description?: string;
+  color: string;
+}
 
 interface BossTelegraphState {
   pattern: 'charge_lane' | 'tentacle_cross' | 'arcane_nova' | 'amalgam_leap';
@@ -92,6 +110,8 @@ interface RuntimeRoomState {
   enemies: LiveEnemy[];
   junk: JunkPickupDef[];
   barrels: BarrelDef[];
+  pois: WorldInterestPointDef[];
+  groundLoot: GroundLootItem[];
   survivorRescued: boolean;
   clueCollected: boolean;
   generatorHp: number;
@@ -416,8 +436,21 @@ export class GameSimulation {
           chillTimer: 0,
           throwCd: 2.8 + Math.random() * 2.4,
         })),
-        junk: [...bp.junk],
+        junk: [],
         barrels: [...bp.barrels],
+        pois: (bp.pois ?? []).map((p) => ({ ...p, looted: Boolean(p.looted) })),
+        groundLoot: bp.junk.map((j) => ({
+          id: j.id,
+          name: j.name,
+          kind: 'junk',
+          amount: 1,
+          x: j.x,
+          y: j.y,
+          vx: 0,
+          vy: 0,
+          description: 'Hoarded dungeon debris. Converts to shrapnel & crafting parts.',
+          color: '#cbd5e1',
+        })),
         survivorRescued: bp.survivor ? this.rescuedSurvivors.has(bp.survivor.id) : true,
         clueCollected: bp.clue ? this.cluesCollected.some((c) => c.id === bp.clue!.id) : true,
         generatorHp: bp.generator?.hp ?? 0,
@@ -511,15 +544,15 @@ export class GameSimulation {
     if (!target) return false;
     const bp = target.blueprint;
     // Choose a safe open spawn coordinate avoiding interior walls/vats and not on top of enemies
-    let sx = overrideX ?? 240;
-    let sy = overrideY ?? 310;
+    let sx = overrideX ?? 340;
+    let sy = overrideY ?? 460;
     if (overrideX === undefined && overrideY === undefined) {
       if (bp.safeRoom) {
-        sx = bp.safeRoom.x + Math.min(130, bp.safeRoom.w * 0.6);
+        sx = bp.safeRoom.x + Math.min(165, bp.safeRoom.w * 0.6);
         sy = bp.safeRoom.y + bp.safeRoom.h * 0.55;
       } else if (bp.walls.some((w) => sx > w.x - 36 && sx < w.x + w.w + 36 && sy > w.y - 36 && sy < w.y + w.h + 36)) {
-        sx = 180;
-        sy = 310;
+        sx = 240;
+        sy = 460;
       }
     }
     this.enterRoom(roomId, sx, sy);
@@ -539,6 +572,21 @@ export class GameSimulation {
     this.mongo.x = this.player.x - 38;
     this.mongo.y = this.player.y + 34;
     this.onStateSync();
+  }
+
+  /** Playtester helper: expose room geometry, enemy HP, mongo position, POIs, and ground loot for assertions. */
+  public getDebugRoomState() {
+    return {
+      width: this.graph.width,
+      height: this.graph.height,
+      mongo: { x: this.mongo.x, y: this.mongo.y, pounceCd: this.mongo.pounceCd },
+      walls: this.currentRoom.blueprint.walls.map((w) => ({ ...w })),
+      enemies: this.enemies.map((e) => ({ id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp })),
+      pois: this.currentRoom.pois.map((p) => ({ id: p.id, kind: p.kind, name: p.name, x: p.x, y: p.y, looted: Boolean(p.looted) })),
+      groundLoot: this.currentRoom.groundLoot.map((g) => ({ id: g.id, kind: g.kind, name: g.name, amount: g.amount, x: g.x, y: g.y })),
+      gold: this.stats.gold,
+      inventoryTotal: this.inventory.getEntries().reduce((s, e) => s + e.count, 0),
+    };
   }
 
   public cycleKatiaStance(): void {
@@ -647,11 +695,15 @@ export class GameSimulation {
 
     let hitAny = false;
     for (const e of [...this.enemies]) {
-      if (Math.hypot(e.x - hitX, e.y - hitY) <= 58 + e.radius) {
+      if (
+        Math.hypot(e.x - hitX, e.y - hitY) <= 58 + e.radius &&
+        this.hasLineOfSight(this.player.x, this.player.y, e.x, e.y, 2)
+      ) {
         this.damageEnemy(e, dmg, 'gauntlet');
         hitAny = true;
       }
     }
+    if (this.smashCratesInRadius(hitX, hitY, 64)) hitAny = true;
     if (this.damageCurrentGenerator(hitX, hitY, 64, dmg)) hitAny = true;
     if (hitAny) {
       this.ai.telemetry.gauntletHits++;
@@ -697,7 +749,10 @@ export class GameSimulation {
 
     let stompHits = 0;
     for (const e of [...this.enemies]) {
-      if (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= radius + e.radius) {
+      if (
+        Math.hypot(e.x - this.player.x, e.y - this.player.y) <= radius + e.radius &&
+        this.hasLineOfSight(this.player.x, this.player.y, e.x, e.y, 2)
+      ) {
         const execMult = e.hp < e.maxHp * 0.35 ? 1.65 : 1.0;
         const waveMult = skillBon.doubleStompWave ? 1.45 : 1.0;
         this.damageEnemy(e, Math.round(baseDmg * execMult * waveMult), 'stomp');
@@ -707,6 +762,7 @@ export class GameSimulation {
         stompHits++;
       }
     }
+    this.smashCratesInRadius(this.player.x, this.player.y, radius + 16);
     this.damageCurrentGenerator(this.player.x, this.player.y, radius + 24, baseDmg);
     this.grantSkillXp('foot_pugilism', (this.stats.bootsEquipped ? 6 : 12) + stompHits * 6);
     this.evaluateAI();
@@ -751,16 +807,72 @@ export class GameSimulation {
     this.evaluateAI();
   }
 
-  public triggerMongoPounce(): void {
+  public triggerMongoPounce(manual = false): void {
     if (this.mongo.pounceCd > 0 || this.enemies.length === 0) return;
-    const target = [...this.enemies].sort(
-      (a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y)
-    )[0];
-    if (!target) return;
+    const pounceReach = 230;
+    const validTargets = this.enemies
+      .filter((e) => {
+        if (e.isRageElemental) return false;
+        const dPlayer = Math.hypot(e.x - this.player.x, e.y - this.player.y);
+        const dMongo = Math.hypot(e.x - this.mongo.x, e.y - this.mongo.y);
+        if (dPlayer > pounceReach && dMongo > pounceReach) return false;
+        return (
+          this.hasLineOfSight(this.mongo.x, this.mongo.y, e.x, e.y, 8) &&
+          this.hasLineOfSight(this.player.x, this.player.y, e.x, e.y, 6)
+        );
+      })
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - this.mongo.x, a.y - this.mongo.y) - Math.hypot(b.x - this.mongo.x, b.y - this.mongo.y),
+      );
+
+    const target = validTargets[0];
+    if (!target) {
+      if (
+        manual &&
+        this.enemies.some(
+          (e) =>
+            !e.isRageElemental &&
+            (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= pounceReach * 1.45 ||
+              Math.hypot(e.x - this.mongo.x, e.y - this.mongo.y) <= pounceReach * 1.45),
+        )
+      ) {
+        this.floatingTexts.push({
+          x: this.mongo.x,
+          y: this.mongo.y - 24,
+          text: 'MONGO BLOCKED BY WALL!',
+          color: '#94a3b8',
+          life: 0.9,
+        });
+      }
+      return;
+    }
+
+    const dx = this.mongo.x - target.x;
+    const dy = this.mongo.y - target.y;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const standOff = target.radius + 14;
+    let lx = target.x + ux * standOff;
+    let ly = target.y + uy * standOff;
+    if (this.hitsWall(lx, ly, 12)) {
+      // Back up along clear ray toward Mongo so Mongo never lands inside a wall
+      for (const frac of [0.25, 0.5, 0.75, 1.0]) {
+        const cx = target.x + dx * frac;
+        const cy = target.y + dy * frac;
+        if (!this.hitsWall(cx, cy, 12)) {
+          lx = cx;
+          ly = cy;
+          break;
+        }
+      }
+    }
 
     this.mongo.pounceCd = this.stats.selectedClass === 'Royal Court Handler & Showman' ? 1.7 : 2.7;
-    this.mongo.x = target.x - 12;
-    this.mongo.y = target.y + 10;
+    this.mongo.x = Math.max(18, Math.min(this.graph.width - 18, lx));
+    this.mongo.y = Math.max(18, Math.min(this.graph.height - 18, ly));
+    this.mongoFacing = Math.atan2(target.y - this.mongo.y, target.x - this.mongo.x);
     this.ai.telemetry.mongoPounces++;
     soundEngine.playPunch();
     this.floatingTexts.push({ x: target.x, y: target.y - 24, text: 'MONGO REND!', color: '#f59e0b', life: 0.9 });
@@ -1326,26 +1438,57 @@ export class GameSimulation {
       const goldDrop = Math.round(
         (enemy.isBoss ? 110 : enemy.isMiniBoss ? 55 : 12 + Math.floor(Math.random() * 14)) * crwMult,
       );
-      this.stats.gold += goldDrop;
-      if (Math.random() < (enemy.isBoss || enemy.isMiniBoss ? 0.95 : 0.35)) {
-        if (Math.random() < 0.58) {
-          this.inventory.addItem({
-            id: GOBLIN_POWDER_ID,
+      this.spawnGroundLoot(enemy.x, enemy.y, {
+        name: `${goldDrop}g Coin Pile`,
+        kind: 'gold',
+        amount: goldDrop,
+        color: '#facc15',
+        description: 'Syndicate gold coins.',
+      });
+      if (Math.random() < (enemy.isBoss || enemy.isMiniBoss ? 1.0 : 0.65)) {
+        const roll = Math.random();
+        if (roll < 0.42) {
+          this.spawnGroundLoot(enemy.x, enemy.y, {
             name: 'Goblin Blast Powder',
-            category: 'reagent',
-            count: 1,
+            kind: 'powder',
+            amount: 1,
+            color: '#f97316',
             description: 'Coarse unstable propellant used at Carl’s Sapper Table.',
           });
-        } else {
-          this.inventory.addItem({
-            id: EMPTY_FLASK_ID,
+        } else if (roll < 0.74) {
+          this.spawnGroundLoot(enemy.x, enemy.y, {
             name: 'Empty Glass Flask',
-            category: 'flask',
-            count: 1,
-            description: 'Required to bottle volatile liquids after Borant Patch v4.12 (Floor 3+).',
+            kind: 'flask',
+            amount: 1,
+            color: '#38bdf8',
+            description: 'Required for alchemy potions & bottling volatile liquids.',
           });
-          this.ai.telemetry.flasksCollected++;
+        } else {
+          const mobTrophy = this.getMobTrophyDrop(enemy.kind);
+          this.spawnGroundLoot(enemy.x, enemy.y, {
+            name: mobTrophy,
+            kind: 'reagent',
+            amount: 1,
+            color: '#e2e8f0',
+            description: 'Salvaged monster part. Counts as crafting parts & shrapnel.',
+          });
         }
+      }
+      if (enemy.isBoss || enemy.isMiniBoss) {
+        const potOptions: { effect: PotionEffect; name: string; color: string }[] = [
+          { effect: 'troll_blood', name: 'Troll-Blood Regen Vial', color: '#34d399' },
+          { effect: 'phase_step', name: 'Emergency Phase-Step Potion', color: '#22d3ee' },
+          { effect: 'mana_surge', name: "Donut's Arcane Cream Elixir", color: '#c084fc' },
+        ];
+        const pPick = potOptions[Math.floor(Math.random() * potOptions.length)];
+        this.spawnGroundLoot(enemy.x, enemy.y, {
+          name: pPick.name,
+          kind: 'potion',
+          amount: 1,
+          potionEffect: pPick.effect,
+          color: pPick.color,
+          description: 'Consumable vial. Press [1]/[2]/[3] or drink in Bag [I].',
+        });
       }
       if (source === 'stomp') this.bumpChallenge('stomp_kills', 1);
       if (source === 'bomb') this.bumpChallenge('bomb_kills', 1);
@@ -1564,16 +1707,27 @@ export class GameSimulation {
       }
     }
 
-    // Auto-pickup Junk
-    const roomJunk = this.currentRoom.junk;
-    for (let i = roomJunk.length - 1; i >= 0; i--) {
-      const j = roomJunk[i];
-      if (Math.hypot(j.x - this.player.x, j.y - this.player.y) < 32) {
-        roomJunk.splice(i, 1);
-        this.ai.telemetry.junkItemsLooted++;
-        this.inventory.addJunkPickup(j.name);
-        this.floatingTexts.push({ x: j.x, y: j.y - 16, text: `+LOOTED: ${j.name}`, color: '#cbd5e1', life: 0.9 });
-        this.evaluateAI();
+    // Ground Loot scatter physics + tight gold coin walk-over auto-pickup
+    const roomLoot = this.currentRoom.groundLoot;
+    const lootDamp = Math.pow(0.02, Math.min(0.05, rawDt));
+    for (let i = roomLoot.length - 1; i >= 0; i--) {
+      const g = roomLoot[i];
+      if (Math.hypot(g.vx, g.vy) > 1.5) {
+        const nx = g.x + g.vx * Math.min(0.05, rawDt);
+        const ny = g.y + g.vy * Math.min(0.05, rawDt);
+        if (!this.hitsWall(nx, g.y, 10)) g.x = Math.max(26, Math.min(this.graph.width - 26, nx));
+        else g.vx *= -0.4;
+        if (!this.hitsWall(g.x, ny, 10)) g.y = Math.max(26, Math.min(this.graph.height - 26, ny));
+        else g.vy *= -0.4;
+        g.vx *= lootDamp;
+        g.vy *= lootDamp;
+      } else {
+        g.vx = 0;
+        g.vy = 0;
+      }
+      if (g.kind === 'gold' && Math.hypot(g.x - this.player.x, g.y - this.player.y) < 30) {
+        roomLoot.splice(i, 1);
+        this.collectGroundLoot(g);
       }
     }
 
@@ -1653,12 +1807,18 @@ export class GameSimulation {
       }
     }
 
-    // Mongo Companion AI
-    this.mongo.x += (this.player.x - 26 - this.mongo.x) * Math.min(1, dt * 5.5);
-    this.mongo.y += (this.player.y + 22 - this.mongo.y) * Math.min(1, dt * 5.5);
+    // Mongo Companion AI (wall-safe follow + LOS-gated pounce!)
+    this.moveTowardAvoidingWalls(this.mongo, this.player.x - 28, this.player.y + 24, Math.min(1, dt * 5.5), 12);
     if (this.mongo.pounceCd <= 0 && !this.isInSafeRoom() && this.enemies.length > 0) {
-      const near = this.enemies.find((e) => !e.isRageElemental && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 175);
-      if (near) this.triggerMongoPounce();
+      const near = this.enemies.find(
+        (e) =>
+          !e.isRageElemental &&
+          (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= 210 ||
+            Math.hypot(e.x - this.mongo.x, e.y - this.mongo.y) <= 210) &&
+          this.hasLineOfSight(this.mongo.x, this.mongo.y, e.x, e.y, 8) &&
+          this.hasLineOfSight(this.player.x, this.player.y, e.x, e.y, 6),
+      );
+      if (near) this.triggerMongoPounce(false);
     }
 
     // Katia Manual Morph Stance AI!
@@ -1672,26 +1832,35 @@ export class GameSimulation {
         const ang = nearest ? Math.atan2(nearest.y - this.player.y, nearest.x - this.player.x) : this.player.facingAngle;
         const tx = this.player.x + Math.cos(ang) * 32;
         const ty = this.player.y + Math.sin(ang) * 32;
-        this.katia.x += (tx - this.katia.x) * Math.min(1, dt * 9);
-        this.katia.y += (ty - this.katia.y) * Math.min(1, dt * 9);
+        this.moveTowardAvoidingWalls(this.katia, tx, ty, Math.min(1, dt * 9), 13);
       } else if (this.katia.stance === 'RAM') {
-        if (nearest && this.katia.cd <= 0 && !this.isInSafeRoom()) {
+        const canRam =
+          nearest &&
+          this.katia.cd <= 0 &&
+          !this.isInSafeRoom() &&
+          this.hasLineOfSight(this.katia.x, this.katia.y, nearest.x, nearest.y, 8);
+        if (canRam && nearest) {
           this.katia.cd = 1.85;
-          this.katia.x = nearest.x - 16;
-          this.katia.y = nearest.y;
+          const dx = this.katia.x - nearest.x;
+          const dy = this.katia.y - nearest.y;
+          const d = Math.max(1, Math.hypot(dx, dy));
+          const rx = nearest.x + (dx / d) * (nearest.radius + 16);
+          const ry = nearest.y + (dy / d) * (nearest.radius + 16);
+          if (!this.hitsWall(rx, ry, 13)) {
+            this.katia.x = Math.max(18, Math.min(this.graph.width - 18, rx));
+            this.katia.y = Math.max(18, Math.min(this.graph.height - 18, ry));
+          }
           soundEngine.playStomp();
           this.blastRings.push({ x: nearest.x, y: nearest.y, maxR: 54, life: 1, color: '#94a3b8' });
           this.grantSkillXp('armor_mass_control', 8);
           this.damageEnemy(nearest, Math.round(48 * this.skills.getBonuses().katiaRamDmgMult), 'katia_ram', true);
         } else {
-          this.katia.x += (this.player.x + 28 - this.katia.x) * Math.min(1, dt * 5);
-          this.katia.y += (this.player.y - 16 - this.katia.y) * Math.min(1, dt * 5);
+          this.moveTowardAvoidingWalls(this.katia, this.player.x + 28, this.player.y - 16, Math.min(1, dt * 5), 13);
         }
       } else if (this.katia.stance === 'ANCHOR') {
         // Braced artillery stance
-        this.katia.x += (this.player.x + 36 - this.katia.x) * Math.min(1, dt * 2.5);
-        this.katia.y += (this.player.y + 24 - this.katia.y) * Math.min(1, dt * 2.5);
-        if (nearest && this.katia.cd <= 0 && !this.isInSafeRoom()) {
+        this.moveTowardAvoidingWalls(this.katia, this.player.x + 36, this.player.y + 24, Math.min(1, dt * 2.5), 13);
+        if (nearest && this.katia.cd <= 0 && !this.isInSafeRoom() && this.hasLineOfSight(this.katia.x, this.katia.y, nearest.x, nearest.y, 4)) {
           this.katia.cd = 1.05;
           const d = Math.max(1, Math.hypot(nearest.x - this.katia.x, nearest.y - this.katia.y));
           this.projectiles.push({
@@ -1711,10 +1880,11 @@ export class GameSimulation {
 
     // Frost Maiden Elle Companion AI (Floor 4)
     if (this.elle.active) {
-      this.elle.x += (this.player.x - 32 - this.elle.x) * Math.min(1, dt * 4.5);
-      this.elle.y += (this.player.y - 26 - this.elle.y) * Math.min(1, dt * 4.5);
+      this.moveTowardAvoidingWalls(this.elle, this.player.x - 32, this.player.y - 26, Math.min(1, dt * 4.5), 12);
       if (this.elle.cd <= 0 && !this.isInSafeRoom() && this.enemies.length > 0) {
-        const target = this.enemies.find((e) => !e.isRageElemental);
+        const target = this.enemies.find(
+          (e) => !e.isRageElemental && this.hasLineOfSight(this.elle.x, this.elle.y, e.x, e.y, 4),
+        );
         if (target) {
           this.elle.cd = 1.9;
           const d = Math.max(1, Math.hypot(target.x - this.elle.x, target.y - this.elle.y));
@@ -1754,6 +1924,11 @@ export class GameSimulation {
       if (p.fromEnemy) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        if (this.hitsWall(p.x, p.y, 4)) {
+          this.blastRings.push({ x: p.x, y: p.y, maxR: 18, life: 0.45, color: p.color });
+          this.projectiles.splice(i, 1);
+          continue;
+        }
         if (!this.isInSafeRoom() && Math.hypot(this.player.x - p.x, this.player.y - p.y) <= this.player.radius + 9) {
           this.applyPlayerDamage(p.damage, 'Arcane Orb');
           this.projectiles.splice(i, 1);
@@ -1763,9 +1938,9 @@ export class GameSimulation {
         continue;
       }
       if (p.homing && this.enemies.length > 0) {
-        const target = [...this.enemies].sort(
-          (a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)
-        )[0];
+        const target = [...this.enemies]
+          .filter((e) => this.hasLineOfSight(p.x, p.y, e.x, e.y, 2))
+          .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
         if (target) {
           const desired = Math.atan2(target.y - p.y, target.x - p.x);
           const speed = Math.hypot(p.vx, p.vy);
@@ -1775,6 +1950,11 @@ export class GameSimulation {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (this.hitsWall(p.x, p.y, 4)) {
+        this.blastRings.push({ x: p.x, y: p.y, maxR: 16, life: 0.4, color: p.color });
+        this.projectiles.splice(i, 1);
+        continue;
+      }
 
       let hit = false;
       for (const e of [...this.enemies]) {
@@ -1971,6 +2151,7 @@ export class GameSimulation {
         this.detonateBlast(br.x, br.y, 115, 115, false);
       }
     }
+    this.smashCratesInRadius(x, y, radius);
 
     if (isEnemyThrown && !this.isInSafeRoom() && Math.hypot(this.player.x - x, this.player.y - y) < radius) {
       const guard = 1 - this.skills.getBonuses().selfBlastGuard;
@@ -1994,6 +2175,323 @@ export class GameSimulation {
     return false;
   }
 
+  /** Liang-Barsky segment-vs-AABB intersection check against all interior walls in the active room. */
+  public hasLineOfSight(x1: number, y1: number, x2: number, y2: number, pad = 6): boolean {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    for (const w of this.currentRoom.blueprint.walls) {
+      const minX = w.x - pad;
+      const maxX = w.x + w.w + pad;
+      const minY = w.y - pad;
+      const maxY = w.y + w.h + pad;
+      let t0 = 0;
+      let t1 = 1;
+      const checks: [number, number][] = [
+        [-dx, x1 - minX],
+        [dx, maxX - x1],
+        [-dy, y1 - minY],
+        [dy, maxY - y1],
+      ];
+      let blocked = true;
+      for (const [p, q] of checks) {
+        if (Math.abs(p) < 1e-6) {
+          if (q < 0) {
+            blocked = false;
+            break;
+          }
+        } else {
+          const r = q / p;
+          if (p < 0) {
+            if (r > t1) {
+              blocked = false;
+              break;
+            }
+            if (r > t0) t0 = r;
+          } else {
+            if (r < t0) {
+              blocked = false;
+              break;
+            }
+            if (r < t1) t1 = r;
+          }
+        }
+      }
+      if (blocked && t0 <= t1) return false;
+    }
+    return true;
+  }
+
+  /** Wall-safe companion follow stepper with X/Y sliding and far-distance leash snap. */
+  private moveTowardAvoidingWalls(
+    pos: { x: number; y: number },
+    tx: number,
+    ty: number,
+    lerpFactor: number,
+    radius = 12,
+  ): void {
+    const dist = Math.hypot(tx - pos.x, ty - pos.y);
+    if (dist > 460 && !this.hitsWall(tx, ty, radius)) {
+      pos.x = Math.max(18, Math.min(this.graph.width - 18, tx));
+      pos.y = Math.max(18, Math.min(this.graph.height - 18, ty));
+      return;
+    }
+    const nx = pos.x + (tx - pos.x) * lerpFactor;
+    const ny = pos.y + (ty - pos.y) * lerpFactor;
+    if (!this.hitsWall(nx, pos.y, radius)) {
+      pos.x = Math.max(18, Math.min(this.graph.width - 18, nx));
+    }
+    if (!this.hitsWall(pos.x, ny, radius)) {
+      pos.y = Math.max(18, Math.min(this.graph.height - 18, ny));
+    }
+  }
+
+  private getMobTrophyDrop(kind: string): string {
+    if (kind === 'goblin' || kind === 'gobdozer_boss' || kind === 'hoarder_miniboss') return 'Goblin Fuse Coil';
+    if (kind === 'meth_llama') return 'Llama Wool Tuft';
+    if (kind === 'revup_cultist' || kind === 'juicer_miniboss' || kind === 'krakaren_boss') return 'Moonshine Distillate';
+    if (kind === 'magister_boss' || kind === 'ruin_stalker' || kind === 'circus_miniboss') return 'Soul-Crystal Shard';
+    return 'Clockwork Scrap Gear';
+  }
+
+  private spawnGroundLoot(
+    x: number,
+    y: number,
+    spec: Omit<GroundLootItem, 'id' | 'x' | 'y' | 'vx' | 'vy'>,
+  ): void {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 85 + Math.random() * 105;
+    const sx = Math.max(28, Math.min(this.graph.width - 28, x));
+    const sy = Math.max(28, Math.min(this.graph.height - 28, y));
+    this.currentRoom.groundLoot.push({
+      ...spec,
+      id: `loot-${this.idSeq++}`,
+      x: sx,
+      y: sy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+    });
+  }
+
+  private collectGroundLoot(item: GroundLootItem): void {
+    if (item.kind === 'gold') {
+      this.stats.gold += item.amount;
+      this.floatingTexts.push({ x: item.x, y: item.y - 16, text: `+${item.amount}g`, color: '#facc15', life: 0.95 });
+    } else if (item.kind === 'powder') {
+      this.inventory.addItem({
+        id: GOBLIN_POWDER_ID,
+        name: 'Goblin Blast Powder',
+        category: 'reagent',
+        count: item.amount,
+        description: item.description ?? 'Coarse unstable propellant used at Carl’s Sapper Table.',
+      });
+      this.floatingTexts.push({
+        x: item.x,
+        y: item.y - 18,
+        text: `+${item.amount} Blast Powder (Craft)`,
+        color: '#fb923c',
+        life: 1.15,
+      });
+    } else if (item.kind === 'flask') {
+      this.inventory.addItem({
+        id: EMPTY_FLASK_ID,
+        name: 'Empty Glass Flask',
+        category: 'flask',
+        count: item.amount,
+        description: item.description ?? 'Required to bottle volatile liquids & brew potions.',
+      });
+      this.ai.telemetry.flasksCollected += item.amount;
+      this.floatingTexts.push({
+        x: item.x,
+        y: item.y - 18,
+        text: `+${item.amount} Empty Flask (Craft)`,
+        color: '#38bdf8',
+        life: 1.15,
+      });
+    } else if (item.kind === 'potion' && item.potionEffect) {
+      this.inventory.addPotion(item.potionEffect, item.amount);
+      const key = item.potionEffect === 'phase_step' ? '1' : item.potionEffect === 'troll_blood' ? '2' : '3';
+      this.floatingTexts.push({
+        x: item.x,
+        y: item.y - 18,
+        text: `+${item.amount} ${item.name} [${key}]`,
+        color: item.color,
+        life: 1.25,
+      });
+    } else {
+      // 'junk' or 'reagent' trophy both fuel Dungeon Junk crafting & hoarder shrapnel
+      this.ai.telemetry.junkItemsLooted += item.amount;
+      this.inventory.addJunkPickup(item.name);
+      this.floatingTexts.push({
+        x: item.x,
+        y: item.y - 18,
+        text: `+LOOTED: ${item.name}`,
+        color: '#cbd5e1',
+        life: 1.1,
+      });
+    }
+    this.evaluateAI();
+  }
+
+  private smashCratesInRadius(x: number, y: number, radius: number): boolean {
+    let smashedAny = false;
+    for (const poi of this.currentRoom.pois) {
+      if (poi.kind !== 'supply_crates' || poi.looted) continue;
+      if (Math.hypot(poi.x - x, poi.y - y) <= radius + 24) {
+        this.openPoi(poi);
+        smashedAny = true;
+      }
+    }
+    return smashedAny;
+  }
+
+  private openPoi(poi: WorldInterestPointDef): { acted: boolean; openedCrafting?: boolean } {
+    if (poi.kind === 'field_workbench') {
+      this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: 'OPENING CRAFTING BENCH', color: '#38bdf8', life: 0.9 });
+      return { acted: true, openedCrafting: true };
+    }
+    if (poi.looted) return { acted: false };
+
+    poi.looted = true;
+    soundEngine.playStasisSnap();
+    this.blastRings.push({ x: poi.x, y: poi.y, maxR: 42, life: 0.65, color: '#facc15' });
+
+    if (poi.kind === 'loot_chest') {
+      const gAmt = 22 + this.floor * 12 + Math.floor(Math.random() * 18);
+      const isPowder = Math.random() < 0.55;
+      this.spawnGroundLoot(poi.x, poi.y, { name: `${gAmt}g Chest Coins`, kind: 'gold', amount: gAmt, color: '#facc15' });
+      this.spawnGroundLoot(poi.x, poi.y, {
+        name: isPowder ? 'Goblin Blast Powder' : 'Empty Glass Flask',
+        kind: isPowder ? 'powder' : 'flask',
+        amount: 1,
+        color: isPowder ? '#f97316' : '#38bdf8',
+      });
+      if (Math.random() < 0.4) {
+        this.spawnGroundLoot(poi.x, poi.y, {
+          name: 'Troll-Blood Regen Vial',
+          kind: 'potion',
+          amount: 1,
+          potionEffect: 'troll_blood',
+          color: '#34d399',
+        });
+      }
+      if (Math.random() < 0.3) {
+        soundEngine.playAchievement();
+        this.lootBoxes.unshift(this.ai.mintAdaptiveBox('Bronze', `Opened ${poi.name}`));
+        this.pushChat('SYSTEM_AI', `Opened [${poi.name}]! Bonus Bronze Sponsor Box queued in Safe Room.`, true);
+      }
+      this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: `OPENED: ${poi.name}!`, color: '#facc15', life: 1.25 });
+    } else if (poi.kind === 'supply_crates') {
+      const gAmt = 10 + this.floor * 5;
+      const isFlask = Math.random() < 0.5;
+      this.spawnGroundLoot(poi.x, poi.y, { name: `${gAmt}g Ration Coins`, kind: 'gold', amount: gAmt, color: '#facc15' });
+      this.spawnGroundLoot(poi.x, poi.y, {
+        name: isFlask ? 'Empty Glass Flask' : 'Iron Crate Splinter',
+        kind: isFlask ? 'flask' : 'junk',
+        amount: 1,
+        color: isFlask ? '#38bdf8' : '#cbd5e1',
+      });
+      this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + 12);
+      this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: 'CRATE SMASHED! (+12 HP)', color: '#34d399', life: 1.15 });
+    } else if (poi.kind === 'rubble_stash') {
+      this.spawnGroundLoot(poi.x, poi.y, { name: 'Goblin Blast Powder', kind: 'powder', amount: 1, color: '#f97316' });
+      this.spawnGroundLoot(poi.x, poi.y, { name: 'Crushed Brick Rebar', kind: 'junk', amount: 1, color: '#cbd5e1' });
+      this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: 'RUBBLE SCAVENGED!', color: '#cbd5e1', life: 1.1 });
+      this.pushChat('SYSTEM_AI', 'Digging through literal trash again, Carl? Charming.', false);
+    } else if (poi.kind === 'broadcast_beacon') {
+      this.viewers += 35000;
+      this.favorites += 2800;
+      this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + 25);
+      this.spawnGroundLoot(poi.x, poi.y, { name: 'Sponsor Signal Fuse', kind: 'powder', amount: 1, color: '#22d3ee' });
+      this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: 'LIVE POSE! +35K VIEWERS +25 MANA', color: '#22d3ee', life: 1.4 });
+      this.pushChat('ZEV [PR]', 'Beacon hit! Audience clipped that angle — +35k Viewers & sponsor powder dropped!', true);
+    } else if (poi.kind === 'moonshine_tap') {
+      if (this.inventory.getCount(EMPTY_FLASK_ID) > 0) {
+        this.inventory.consumeItem(EMPTY_FLASK_ID, 1);
+        this.stasisVault.unshift({
+          id: `hooch-${this.idSeq++}`,
+          label: 'Bootleg Moonshine Bomb (0.45s)',
+          fuseRemainingMs: 450,
+          blastRadius: 155,
+          damage: 195,
+          kind: 'moonshine_barrel',
+          temperatureC: 510,
+        });
+        this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: 'BOTTLED MOONSHINE BOMB -> [T]!', color: '#a3e635', life: 1.4 });
+        this.pushChat('SYSTEM_AI', 'Bottled 195-dmg Moonshine Bomb straight into your Stasis Vault!', true);
+      } else {
+        this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + 20);
+        this.spawnGroundLoot(poi.x, poi.y, { name: '15g Tap Coins', kind: 'gold', amount: 15, color: '#facc15' });
+        this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: '+20 HP (Need Empty Flask for Bomb)', color: '#a3e635', life: 1.35 });
+      }
+    } else if (poi.kind === 'crawler_pack') {
+      const isPowder = Math.random() < 0.5;
+      this.spawnGroundLoot(poi.x, poi.y, { name: '20g Lost Coins', kind: 'gold', amount: 20, color: '#facc15' });
+      this.spawnGroundLoot(poi.x, poi.y, {
+        name: isPowder ? 'Goblin Blast Powder' : 'Empty Glass Flask',
+        kind: isPowder ? 'powder' : 'flask',
+        amount: 1,
+        color: isPowder ? '#f97316' : '#38bdf8',
+      });
+      if (poi.flavorText) this.pushChat('FIELD_NOTE', poi.flavorText, true);
+      this.floatingTexts.push({ x: poi.x, y: poi.y - 24, text: 'PACK LOOTED! (+NOTE)', color: '#facc15', life: 1.3 });
+    }
+
+    this.evaluateAI();
+    this.onStateSync();
+    return { acted: true };
+  }
+
+  /** Sweep nearby ground loot OR interact with the nearest unlooted Point of Interest / Workbench. */
+  public interactNearby(): { acted: boolean; openedCrafting?: boolean } {
+    const lootReach = 115;
+    let pickedAny = false;
+    const roomLoot = this.currentRoom.groundLoot;
+    for (let i = roomLoot.length - 1; i >= 0; i--) {
+      const g = roomLoot[i];
+      if (Math.hypot(g.x - this.player.x, g.y - this.player.y) <= lootReach) {
+        roomLoot.splice(i, 1);
+        this.collectGroundLoot(g);
+        pickedAny = true;
+      }
+    }
+    if (pickedAny) {
+      soundEngine.playStasisSnap();
+      this.onStateSync();
+      return { acted: true };
+    }
+
+    const poi = this.currentRoom.pois
+      .filter((p) => (p.kind === 'field_workbench' || !p.looted) && Math.hypot(p.x - this.player.x, p.y - this.player.y) <= 110)
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+    if (poi) return this.openPoi(poi);
+
+    return { acted: false };
+  }
+
+  /** Left-click world interaction on a nearby ground loot item or POI. */
+  public tryInteractAtPoint(wx: number, wy: number): { acted: boolean; openedCrafting?: boolean } {
+    const clickReach = 165;
+    const roomLoot = this.currentRoom.groundLoot;
+    for (let i = roomLoot.length - 1; i >= 0; i--) {
+      const g = roomLoot[i];
+      if (Math.hypot(g.x - wx, g.y - wy) <= 44 && Math.hypot(g.x - this.player.x, g.y - this.player.y) <= clickReach) {
+        roomLoot.splice(i, 1);
+        this.collectGroundLoot(g);
+        soundEngine.playStasisSnap();
+        this.onStateSync();
+        return { acted: true };
+      }
+    }
+    const poi = this.currentRoom.pois.find(
+      (p) =>
+        (p.kind === 'field_workbench' || !p.looted) &&
+        Math.hypot(p.x - wx, p.y - wy) <= 58 &&
+        Math.hypot(p.x - this.player.x, p.y - this.player.y) <= clickReach,
+    );
+    if (poi) return this.openPoi(poi);
+    return { acted: false };
+  }
+
   public getRoomSummaries(): RoomNodeSummary[] {
     return this.graph.rooms.map((bp) => {
       const rt = this.rooms.get(bp.id)!;
@@ -2013,6 +2511,25 @@ export class GameSimulation {
   }
 
   public getNearbyPrompt(): string | null {
+    const nearLoot = this.currentRoom.groundLoot.filter((g) => Math.hypot(g.x - this.player.x, g.y - this.player.y) <= 115);
+    if (nearLoot.length > 0) {
+      const names = nearLoot
+        .slice(0, 2)
+        .map((g) => g.name)
+        .join(', ');
+      const extra = nearLoot.length > 2 ? ` +${nearLoot.length - 2} more` : '';
+      return `LOOT (${nearLoot.length}): ${names}${extra} — Press [E] or Click to Pick Up`;
+    }
+    const nearPoi = this.currentRoom.pois
+      .filter((p) => (p.kind === 'field_workbench' || !p.looted) && Math.hypot(p.x - this.player.x, p.y - this.player.y) <= 110)
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+    if (nearPoi) {
+      if (nearPoi.kind === 'field_workbench') return `CRAFT: ${nearPoi.name} — Press [E] to Craft Potions & Bombs`;
+      if (nearPoi.kind === 'supply_crates') return `LOOT / SMASH: ${nearPoi.name} — Press [E] or Hit to Break Open`;
+      if (nearPoi.kind === 'broadcast_beacon') return `POSE: ${nearPoi.name} — Press [E] for +35K Viewers & Reagent`;
+      if (nearPoi.kind === 'moonshine_tap') return `BOTTLE: ${nearPoi.name} — Press [E] (Uses 1 Flask -> Stasis Bomb)`;
+      return `OPEN: ${nearPoi.name} — Press [E] to Loot`;
+    }
     if (this.currentRoom.blueprint.survivor && !this.currentRoom.survivorRescued) {
       return this.enemies.length > 0
         ? `CLEAR ENEMIES TO RESCUE ${this.currentRoom.blueprint.survivor.name.toUpperCase()}!`
@@ -2237,6 +2754,27 @@ export class GameSimulation {
     return { ok: true, msg: `Crafted ${r.name} straight into Stasis Vault!` };
   }
 
+  public craftFieldBandage(): { ok: boolean; msg: string } {
+    if (this.inventory.getTotalJunkCount() < FIELD_BANDAGE_RECIPE.junkNeeded) {
+      return { ok: false, msg: `Need ${FIELD_BANDAGE_RECIPE.junkNeeded} Dungeon Junk / Salvage.` };
+    }
+    this.inventory.consumeAnyJunk(FIELD_BANDAGE_RECIPE.junkNeeded);
+    this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + FIELD_BANDAGE_RECIPE.healAmount);
+    this.ai.telemetry.craftsCompleted++;
+    this.grantSkillXp('trap_disarming', 10);
+    soundEngine.playStasisSnap();
+    this.floatingTexts.push({
+      x: this.player.x,
+      y: this.player.y - 26,
+      text: `+${FIELD_BANDAGE_RECIPE.healAmount} HP (Bandage)`,
+      color: '#34d399',
+      life: 1.15,
+    });
+    this.evaluateAI();
+    this.onStateSync();
+    return { ok: true, msg: `Applied ${FIELD_BANDAGE_RECIPE.name} (+${FIELD_BANDAGE_RECIPE.healAmount} HP)!` };
+  }
+
   public dismissPatchNotice(): void {
     this.corporatePatchNotice = null;
     this.onStateSync();
@@ -2406,6 +2944,8 @@ export class GameSimulation {
       enemies: this.enemies,
       barrels: this.currentRoom.barrels,
       junk: this.currentRoom.junk,
+      pois: this.currentRoom.pois,
+      groundLoot: this.currentRoom.groundLoot,
       bombs: this.liveBombs,
       projectiles: this.projectiles,
       blastRings: this.blastRings,
@@ -2601,22 +3141,65 @@ export class GameSimulation {
     // 7. Walls & Subway Poles
     for (const w of bp.walls) this.tiles.drawWall(ctx, w, theme, this.animTime);
 
-    // 8. Barrels & Junk
+    // 8. Barrels, Interactive POIs & Ground Loot
     for (const br of this.currentRoom.barrels) this.tiles.drawBarrel(ctx, br.x, br.y, this.animTime);
 
-    for (const j of this.currentRoom.junk) {
-      const glint = 0.5 + 0.5 * Math.sin(this.animTime * 4 + j.x);
+    for (const poi of this.currentRoom.pois) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 4 + poi.x * 0.05);
+      const active = poi.kind === 'field_workbench' || !poi.looted;
       ctx.save();
-      ctx.translate(j.x, j.y);
-      ctx.rotate(0.3);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(-6, -4, 12, 8);
-      ctx.fillStyle = `rgba(248, 250, 252, ${0.3 + glint * 0.6})`;
-      ctx.fillRect(-4, -3, 3, 2);
+      ctx.translate(poi.x, poi.y);
+      if (active) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 22 + pulse * 4, 0, Math.PI * 2);
+        ctx.strokeStyle = poi.kind === 'field_workbench' ? 'rgba(56,189,248,0.85)' : poi.kind === 'broadcast_beacon' ? 'rgba(34,211,238,0.85)' : 'rgba(250,204,21,0.75)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      const pColor =
+        poi.kind === 'loot_chest'
+          ? poi.looted ? '#475569' : '#d97706'
+          : poi.kind === 'field_workbench'
+          ? '#0284c7'
+          : poi.kind === 'supply_crates'
+          ? poi.looted ? '#334155' : '#92400e'
+          : poi.kind === 'moonshine_tap'
+          ? '#65a30d'
+          : poi.kind === 'broadcast_beacon'
+          ? '#06b6d4'
+          : '#64748b';
+      ctx.fillStyle = pColor;
+      ctx.fillRect(-12, -10, 24, 20);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-12, -10, 24, 20);
+      if (active) {
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(poi.kind === 'field_workbench' ? 'CRAFT [E]' : '[E]', 0, -16);
+      }
       ctx.restore();
-      ctx.fillStyle = 'rgba(226,232,240,0.7)';
-      ctx.font = '10px monospace';
-      ctx.fillText(j.name, j.x + 10, j.y + 3);
+    }
+
+    for (const g of this.currentRoom.groundLoot) {
+      const bob = Math.sin(this.animTime * 4 + g.x * 0.1) * 3;
+      ctx.save();
+      ctx.translate(g.x, g.y + bob);
+      ctx.beginPath();
+      ctx.arc(0, 0, g.kind === 'gold' ? 6 : 8, 0, Math.PI * 2);
+      ctx.fillStyle = g.color;
+      ctx.fill();
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+      if (g.kind !== 'gold' || g.amount >= 20) {
+        ctx.fillStyle = 'rgba(248,250,252,0.86)';
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(g.name, g.x, g.y + 18);
+      }
     }
 
     // 8b. Phase 5 Survivors, Clues & Ghoul Generators

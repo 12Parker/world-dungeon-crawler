@@ -75,6 +75,31 @@ export interface GeneratorSpawnDef {
   hp: number;
 }
 
+export const ROOM_BASE_W = 1040;
+export const ROOM_BASE_H = 620;
+export const ROOM_WIDTH = 1520;
+export const ROOM_HEIGHT = 920;
+
+export type WorldInterestPointKind =
+  | 'loot_chest'
+  | 'supply_crates'
+  | 'rubble_stash'
+  | 'field_workbench'
+  | 'broadcast_beacon'
+  | 'moonshine_tap'
+  | 'crawler_pack';
+
+export interface WorldInterestPointDef {
+  id: string;
+  kind: WorldInterestPointKind;
+  name: string;
+  x: number;
+  y: number;
+  rot?: number;
+  flavorText?: string;
+  looted?: boolean;
+}
+
 export interface RoomBlueprint {
   id: string;
   gx: number;
@@ -94,6 +119,7 @@ export interface RoomBlueprint {
   enemies: EnemySpawnDef[];
   junk: JunkPickupDef[];
   barrels: BarrelDef[];
+  pois?: WorldInterestPointDef[];
 }
 
 export interface FloorGraphBlueprint {
@@ -106,8 +132,12 @@ export interface FloorGraphBlueprint {
 }
 
 export function generateFloorGraph(floor: FloorNumber, spawnExtraBarrels: boolean): FloorGraphBlueprint {
-  const width = 1040;
-  const height = 620;
+  return scaleAndEnrichFloor(generateBaseFloorGraph(floor, spawnExtraBarrels));
+}
+
+function generateBaseFloorGraph(floor: FloorNumber, spawnExtraBarrels: boolean): FloorGraphBlueprint {
+  const width = ROOM_BASE_W;
+  const height = ROOM_BASE_H;
 
   if (floor === 1) {
     return {
@@ -965,5 +995,225 @@ export function generateFloorGraph(floor: FloorNumber, spawnExtraBarrels: boolea
         barrels: [{ id: 'f4_b3', x: 520, y: 185 }, { id: 'f4_b4', x: 520, y: 435 }],
       },
     ],
+  };
+}
+
+const WORKBENCH_ROOM_IDS = new Set([
+  'f1_r1',
+  'f1_r2',
+  'f2_r1',
+  'f3_r1',
+  'f3_r2',
+  'f4_r1',
+  'f4_r6',
+]);
+
+const CHEST_NAMES: Record<RoomBlueprint['theme'], string> = {
+  cinderblock: 'Borough Contraband Chest',
+  borough_mlm: 'Rev-Up Stash Lockbox',
+  overworld_sky: 'Circus Prop Trunk',
+  iron_tangle_train: 'Conductor Supply Trunk',
+};
+
+const CRAWLER_TIPS: Record<FloorNumber, string> = {
+  1: 'Field Note: Unlit barrels chain-detonate near goblins — stomp or blast from across a pillar.',
+  2: 'Field Note: Keep an Empty Glass Flask handy to bottle volatile hooch at moonshine taps.',
+  3: 'Field Note: Pillars block enemy arcane bolts — snap incoming orbs with [F] in Tactical Reflex!',
+  4: 'Field Note: Check your Transit Board [M] for Express transfer clues before entering Stop #436.',
+};
+
+function scaleAndEnrichFloor(graph: FloorGraphBlueprint): FloorGraphBlueprint {
+  const sx = ROOM_WIDTH / ROOM_BASE_W;
+  const sy = ROOM_HEIGHT / ROOM_BASE_H;
+
+  const isClear = (
+    room: RoomBlueprint,
+    x: number,
+    y: number,
+    placed: WorldInterestPointDef[],
+    pad = 72,
+  ): boolean => {
+    if (x < 92 || x > ROOM_WIDTH - 92 || y < 92 || y > ROOM_HEIGHT - 92) return false;
+    // Door clearances
+    if (room.doors.N && Math.hypot(x - ROOM_WIDTH / 2, y - 40) < 130) return false;
+    if (room.doors.S && Math.hypot(x - ROOM_WIDTH / 2, y - (ROOM_HEIGHT - 40)) < 130) return false;
+    if (room.doors.W && Math.hypot(x - 40, y - ROOM_HEIGHT / 2) < 130) return false;
+    if (room.doors.E && Math.hypot(x - (ROOM_WIDTH - 40), y - ROOM_HEIGHT / 2) < 130) return false;
+    // Safe room clearance
+    if (room.safeRoom) {
+      const sr = room.safeRoom;
+      if (x > sr.x - pad && x < sr.x + sr.w + pad && y > sr.y - pad && y < sr.y + sr.h + pad) return false;
+    }
+    // Walls clearance
+    for (const w of room.walls) {
+      if (x > w.x - pad && x < w.x + w.w + pad && y > w.y - pad && y < w.y + w.h + pad) return false;
+    }
+    // Special pads
+    if (room.stairwell && Math.hypot(x - room.stairwell.x, y - room.stairwell.y) < room.stairwell.radius + pad) return false;
+    if (room.employeePortal && Math.hypot(x - room.employeePortal.x, y - room.employeePortal.y) < room.employeePortal.radius + pad) return false;
+    if (room.survivor && Math.hypot(x - room.survivor.x, y - room.survivor.y) < 95) return false;
+    if (room.clue && Math.hypot(x - room.clue.x, y - room.clue.y) < 88) return false;
+    if (room.generator && Math.hypot(x - room.generator.x, y - room.generator.y) < 105) return false;
+    for (const e of room.enemies) {
+      if (Math.hypot(x - e.x, y - e.y) < e.radius + 72) return false;
+    }
+    for (const b of room.barrels) {
+      if (Math.hypot(x - b.x, y - b.y) < 76) return false;
+    }
+    for (const p of placed) {
+      if (Math.hypot(x - p.x, y - p.y) < 105) return false;
+    }
+    return true;
+  };
+
+  const findSpot = (
+    room: RoomBlueprint,
+    anchors: [number, number][],
+    placed: WorldInterestPointDef[],
+  ): [number, number] | null => {
+    for (const [ax, ay] of anchors) {
+      if (isClear(room, ax, ay, placed, 72)) return [ax, ay];
+      for (let r = 68; r <= 204; r += 68) {
+        for (let a = 0; a < 8; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          const cx = Math.round(ax + Math.cos(ang) * r);
+          const cy = Math.round(ay + Math.sin(ang) * r);
+          if (isClear(room, cx, cy, placed, 66)) return [cx, cy];
+        }
+      }
+    }
+    return null;
+  };
+
+  const rooms = graph.rooms.map((raw): RoomBlueprint => {
+    const safeRoom = raw.safeRoom
+      ? {
+          ...raw.safeRoom,
+          x: Math.round(raw.safeRoom.x * sx),
+          y: Math.round(raw.safeRoom.y * sy),
+          w: Math.min(285, Math.round(raw.safeRoom.w * 1.18)),
+          h: Math.min(215, Math.round(raw.safeRoom.h * 1.18)),
+        }
+      : undefined;
+
+    const walls: WallRect[] = raw.walls.map((w) => {
+      if (w.kind === 'wall') {
+        const vertical = w.h > w.w;
+        const nw = vertical ? Math.max(38, Math.min(56, Math.round(w.w * 1.1))) : Math.round(w.w * sx);
+        const nh = vertical ? Math.round(w.h * sy) : Math.max(38, Math.min(56, Math.round(w.h * 1.1)));
+        const cx = (w.x + w.w / 2) * sx;
+        const cy = (w.y + w.h / 2) * sy;
+        return { ...w, x: Math.round(cx - nw / 2), y: Math.round(cy - nh / 2), w: nw, h: nh };
+      }
+      const nw = Math.round(w.w * 1.15);
+      const nh = Math.round(w.h * 1.15);
+      const cx = (w.x + w.w / 2) * sx;
+      const cy = (w.y + w.h / 2) * sy;
+      return { ...w, x: Math.round(cx - nw / 2), y: Math.round(cy - nh / 2), w: nw, h: nh };
+    });
+
+    const room: RoomBlueprint = {
+      ...raw,
+      safeRoom,
+      stairwell: raw.stairwell
+        ? { ...raw.stairwell, x: Math.round(raw.stairwell.x * sx), y: Math.round(raw.stairwell.y * sy) }
+        : undefined,
+      employeePortal: raw.employeePortal
+        ? { ...raw.employeePortal, x: Math.round(raw.employeePortal.x * sx), y: Math.round(raw.employeePortal.y * sy) }
+        : undefined,
+      doomsdayCorePos: raw.doomsdayCorePos
+        ? { x: Math.round(raw.doomsdayCorePos.x * sx), y: Math.round(raw.doomsdayCorePos.y * sy) }
+        : undefined,
+      survivor: raw.survivor
+        ? { ...raw.survivor, x: Math.round(raw.survivor.x * sx), y: Math.round(raw.survivor.y * sy) }
+        : undefined,
+      clue: raw.clue
+        ? { ...raw.clue, x: Math.round(raw.clue.x * sx), y: Math.round(raw.clue.y * sy) }
+        : undefined,
+      generator: raw.generator
+        ? { ...raw.generator, x: Math.round(raw.generator.x * sx), y: Math.round(raw.generator.y * sy) }
+        : undefined,
+      walls,
+      enemies: raw.enemies.map((e) => ({ ...e, x: Math.round(e.x * sx), y: Math.round(e.y * sy) })),
+      junk: raw.junk.map((j) => ({ ...j, x: Math.round(j.x * sx), y: Math.round(j.y * sy) })),
+      barrels: raw.barrels.map((b) => ({ ...b, x: Math.round(b.x * sx), y: Math.round(b.y * sy) })),
+      pois: [],
+    };
+
+    const placed: WorldInterestPointDef[] = [];
+    let pIdx = 0;
+    const addPoi = (
+      kind: WorldInterestPointKind,
+      name: string,
+      anchors: [number, number][],
+      rot = 0,
+      flavorText?: string,
+    ) => {
+      const spot = findSpot(room, anchors, placed);
+      if (!spot) return;
+      placed.push({
+        id: `${room.id}_poi_${pIdx++}`,
+        kind,
+        name,
+        x: spot[0],
+        y: spot[1],
+        rot,
+        flavorText,
+        looted: false,
+      });
+    };
+
+    const cornerNE: [number, number] = [ROOM_WIDTH - 145, 145];
+    const cornerNW: [number, number] = [145, 145];
+    const cornerSE: [number, number] = [ROOM_WIDTH - 145, ROOM_HEIGHT - 145];
+    const cornerSW: [number, number] = [145, ROOM_HEIGHT - 145];
+    const midN: [number, number] = [Math.round(ROOM_WIDTH * 0.34), 150];
+    const midS: [number, number] = [Math.round(ROOM_WIDTH * 0.66), ROOM_HEIGHT - 150];
+
+    if (room.theme !== 'iron_tangle_train') {
+      addPoi('loot_chest', CHEST_NAMES[room.theme], [cornerSE, cornerNE, cornerSW], -0.45);
+      if ((room.gx + room.gy) % 2 === 0) {
+        addPoi('supply_crates', 'Iron-Banded Ration Crates', [cornerNW, cornerSW, cornerNE], 0.3);
+      } else {
+        addPoi('rubble_stash', 'Collapsed Supply Rubble', [cornerSW, cornerNW, cornerSE], 1.1);
+      }
+    } else {
+      addPoi('supply_crates', 'Transit Maintenance Crates', [cornerNE, cornerSE], 0.2);
+    }
+
+    if (WORKBENCH_ROOM_IDS.has(room.id)) {
+      addPoi('field_workbench', 'Abandoned Sapper & Alchemy Bench', [midN, cornerNW, midS], 0);
+    }
+
+    const hasVat = room.walls.some((w) => w.kind === 'moonshine_vat');
+    if (hasVat && room.theme === 'borough_mlm') {
+      addPoi('moonshine_tap', 'Volatile Moonshine Tap', [midS, [ROOM_WIDTH * 0.72, ROOM_HEIGHT * 0.56], cornerNE], 0);
+    } else if ((room.gx + room.gy) % 2 === 1 && room.kind !== 'safe_hub') {
+      addPoi('broadcast_beacon', 'Syndicate Camera Beacon', [cornerNE, midN, cornerNW], 0);
+    }
+
+    if (room.kind === 'safe_hub' || room.kind === 'combat' || room.kind === 'rescue') {
+      addPoi(
+        'crawler_pack',
+        'Fallen Crawler Pack',
+        [midS, cornerSW, [Math.round(ROOM_WIDTH * 0.26), ROOM_HEIGHT - 165]],
+        0.5,
+        CRAWLER_TIPS[graph.floor],
+      );
+    }
+
+    room.pois = placed;
+    return room;
+  });
+
+  return {
+    ...graph,
+    width: ROOM_WIDTH,
+    height: ROOM_HEIGHT,
+    playerStart: {
+      x: Math.round(graph.playerStart.x * sx),
+      y: Math.round(graph.playerStart.y * sy),
+    },
+    rooms,
   };
 }

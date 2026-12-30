@@ -156,41 +156,78 @@ def main() -> int:
             # 03: Walk/turn test + close-up of heroes (Carl, Donut, Mongo, Mordecai, Safe Room table)
             before_pos = dict(tel_f1["player"])
             page.evaluate("() => window.__PLAYTEST__.walkFrames(['KeyD', 'KeyS'], 14)")
-            snap_cam(page, 0.35, 0.44, 6.8)
+            snap_cam(page, 0.35, 0.44, 7.2)
             tel_cu = record_shot(page, "03_f1_heroes_closeup.png", "Floor 1 Heroes Close-Up")
             after_pos = dict(tel_cu["player"])
             moved_dist = ((after_pos["x"] - before_pos["x"]) ** 2 + (after_pos["y"] - before_pos["y"]) ** 2) ** 0.5
             print(f"  [MOVE] Carl moved {moved_dist:.1f}px, facing={after_pos['facingAngle']:.2f} rad", flush=True)
 
+            # 03b: Automated Mongo Wall-LOS Test (in f1_r0 across the central vertical wall)
+            wall_info = page.evaluate("() => window.__PLAYTEST__.getTelemetry().room")
+            vwall = wall_info["walls"][0]
+            gob_before = wall_info["enemies"][0]
+            assert gob_before["x"] > vwall["x"] + vwall["w"], f"Expected goblin on right side of wall: {gob_before} vs {vwall}"
+            test_x = vwall["x"] - 75
+            test_y = vwall["y"] + vwall["h"] / 2
+            page.evaluate("([x, y]) => { window.__PLAYTEST__.gotoRoom('f1_r0', x, y); }", [test_x, test_y])
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('pounce')")
+            after_wall = page.evaluate("() => window.__PLAYTEST__.getTelemetry().room")
+            gob_after = next(e for e in after_wall["enemies"] if e["id"] == gob_before["id"])
+            assert gob_after["hp"] == gob_before["hp"], f"FAIL: Mongo attacked through wall! hp {gob_before['hp']} -> {gob_after['hp']}"
+            assert after_wall["mongo"]["x"] < vwall["x"], f"FAIL: Mongo crossed wall! mongo.x={after_wall['mongo']['x']} wall.x={vwall['x']}"
+            print(f"  [LOS]  PASS — Mongo blocked by wall (goblin HP stayed {gob_after['hp']}, mongo.x={after_wall['mongo']['x']:.1f} < wall.x={vwall['x']})", flush=True)
+
             # 04: Floor 1 Meth-Llama Crossroads (new llama + goblins + pillars + TNT barrel + brick walls)
             page.evaluate("() => window.__PLAYTEST__.gotoRoom('f1_r1')")
             wait_for_assets(page)
             page.evaluate("() => window.__PLAYTEST__.triggerAction('attack')")
-            snap_cam(page, 0.25, 0.60, 12.0)
+            snap_cam(page, 0.25, 0.60, 14.5)
             record_shot(page, "04_f1_meth_llama_combat.png", "Floor 1 Meth Llama Combat")
+
+            # 15: Automated POI + Ground Loot Test in f1_r1
+            r1_state = page.evaluate("() => window.__PLAYTEST__.getTelemetry().room")
+            target_poi = next((p for p in r1_state["pois"] if p["kind"] != "field_workbench" and not p["looted"]), None)
+            assert target_poi is not None, "Expected at least one unlooted POI in f1_r1"
+            page.evaluate("([x, y]) => window.__PLAYTEST__.gotoRoom('f1_r1', x, y)", [target_poi["x"] - 48, target_poi["y"]])
+            wait_for_assets(page)
+            snap_cam(page, 0.25, 0.56, 11.2)
+            record_shot(page, "15_f1_poi_loot_room.png", "Floor 1 Interactive POI & Loot")
+            loot_cnt_before = len(r1_state["groundLoot"])
+            gold_before = r1_state["gold"]
+            inv_before = r1_state["inventoryTotal"]
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('interact')")
+            r1_after_open = page.evaluate("() => window.__PLAYTEST__.getTelemetry().room")
+            poi_after = next(p for p in r1_after_open["pois"] if p["id"] == target_poi["id"])
+            assert poi_after["looted"] is True, f"FAIL: POI {target_poi['id']} did not open!"
+            assert len(r1_after_open["groundLoot"]) > loot_cnt_before, f"FAIL: Opening POI spawned no groundLoot!"
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('interact')")
+            r1_after_loot = page.evaluate("() => window.__PLAYTEST__.getTelemetry().room")
+            gained = (r1_after_loot["gold"] > gold_before) or (r1_after_loot["inventoryTotal"] > inv_before)
+            assert gained, f"FAIL: Looting dropped items did not increase gold/inventory! ({gold_before}->{r1_after_loot['gold']}, {inv_before}->{r1_after_loot['inventoryTotal']})"
+            print(f"  [LOOT] PASS — Opened {target_poi['name']} -> spawned drops -> picked up (gold {gold_before}->{r1_after_loot['gold']}, inv {inv_before}->{r1_after_loot['inventoryTotal']})", flush=True)
 
             # 05: Floor 1 Gob-Dozer Boss
             page.evaluate("() => window.__PLAYTEST__.gotoRoom('f1_r4')")
             wait_for_assets(page)
-            snap_cam(page, -0.25, 0.60, 13.5)
+            snap_cam(page, -0.25, 0.60, 16.0)
             record_shot(page, "05_f1_gobdozer_boss.png", "Floor 1 Gob-Dozer Boss")
 
             # 06: Floor 2 Bootleg Moonshine Vat Hall (new horizontal spigot kegs!)
             page.evaluate("() => { window.__PLAYTEST__.startFloor(2); window.__PLAYTEST__.gotoRoom('f2_r1'); }")
             wait_for_assets(page)
-            snap_cam(page, 0.20, 0.64, 12.5)
+            snap_cam(page, 0.20, 0.64, 15.0)
             record_shot(page, "06_f2_moonshine_kegs.png", "Floor 2 Moonshine Kegs")
 
             # 07: Floor 3 Full Party (Carl, Donut, Mongo, Katia, Elle) vs Magister Boss
-            page.evaluate("() => { window.__PLAYTEST__.startFloor(3); window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f3_r4', 520, 310); window.__PLAYTEST__.enableAllCompanions(); }")
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(3); window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f3_r4', 760, 460); window.__PLAYTEST__.enableAllCompanions(); }")
             wait_for_assets(page)
-            snap_cam(page, 0.15, 0.56, 13.8)
+            snap_cam(page, 0.15, 0.56, 16.5)
             record_shot(page, "07_f3_party_magister.png", "Floor 3 Party vs Magister")
 
             # 08: Floor 4 Iron Tangle Subway Car
             page.evaluate("() => { window.__PLAYTEST__.startFloor(4); window.__PLAYTEST__.gotoRoom('f4_r0'); }")
             wait_for_assets(page)
-            snap_cam(page, 0.15, 0.72, 15.0)
+            snap_cam(page, 0.15, 0.72, 16.5)
             record_shot(page, "08_f4_iron_tangle.png", "Floor 4 Iron Tangle")
 
             # 09: Inventory 3D Turntable Pedestal
@@ -206,27 +243,27 @@ def main() -> int:
             record_shot(page, "10_dialogue_closeup.png", "Dialogue Close-Up (Mordecai)")
 
             # 11: Floor 1 Hoarder Mini-Boss (close dialogue first)
-            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f1_r2', 420, 310); }")
+            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f1_r2', 610, 460); }")
             wait_for_assets(page)
-            snap_cam(page, 0.22, 0.56, 12.2)
+            snap_cam(page, 0.22, 0.56, 14.8)
             record_shot(page, "11_f1_hoarder_miniboss.png", "Floor 1 Hoarder Mini-Boss")
 
             # 12: Floor 2 Juicer Mini-Boss + Rev-Up Cultist
-            page.evaluate("() => { window.__PLAYTEST__.startFloor(2); window.__PLAYTEST__.gotoRoom('f2_r2', 420, 310); }")
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(2); window.__PLAYTEST__.gotoRoom('f2_r2', 610, 460); }")
             wait_for_assets(page)
-            snap_cam(page, 0.20, 0.58, 12.5)
+            snap_cam(page, 0.20, 0.58, 15.0)
             record_shot(page, "12_f2_juicer_miniboss.png", "Floor 2 Juicer Mini-Boss")
 
             # 13: Floor 2 Krakaren Boss + Stairs
-            page.evaluate("() => { window.__PLAYTEST__.gotoRoom('f2_r4', 440, 310); }")
+            page.evaluate("() => { window.__PLAYTEST__.gotoRoom('f2_r4', 640, 460); }")
             wait_for_assets(page)
-            snap_cam(page, 0.18, 0.56, 13.5)
+            snap_cam(page, 0.18, 0.56, 16.0)
             record_shot(page, "13_f2_krakaren_boss.png", "Floor 2 Krakaren Boss")
 
             # 14: Floor 3 Circus Mini-Boss + Ruin Stalkers
-            page.evaluate("() => { window.__PLAYTEST__.startFloor(3); window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f3_r2', 420, 310); }")
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(3); window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f3_r2', 610, 460); }")
             wait_for_assets(page)
-            snap_cam(page, 0.20, 0.56, 12.8)
+            snap_cam(page, 0.20, 0.56, 15.2)
             record_shot(page, "14_f3_circus_stalkers.png", "Floor 3 Circus & Stalkers")
 
             final_tel = page.evaluate("() => window.__PLAYTEST__?.getTelemetry()")

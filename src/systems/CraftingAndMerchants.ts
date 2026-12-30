@@ -214,7 +214,28 @@ export const ALCHEMY_RECIPES: AlchemyRecipeDef[] = [
   },
 ];
 
+export const FIELD_BANDAGE_RECIPE = {
+  id: 'field_bandage',
+  name: 'Improvised Bandage Roll',
+  description: 'Instant +45 HP field heal crafted from scavenged dungeon cloth & junk. Zero gold cost.',
+  junkNeeded: 2,
+  healAmount: 45,
+};
+
 export const SAPPER_RECIPES: SapperRecipeDef[] = [
+  {
+    id: 'sap_pipe_bomb',
+    name: 'Scrap Pipe Bomb',
+    description: '0.40s stasis fuse • 150 dmg • 135px blast • 460°C. Cheap field explosive.',
+    powderNeeded: 1,
+    junkNeeded: 1,
+    goldCost: 0,
+    kind: 'shaped_charge',
+    fuseRemainingMs: 400,
+    damage: 150,
+    blastRadius: 135,
+    temperatureC: 460,
+  },
   {
     id: 'sap_shaped_charge',
     name: 'Sticky Directional Shaped Charge',

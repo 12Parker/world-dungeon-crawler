@@ -205,6 +205,30 @@ def main() -> int:
             page.wait_for_timeout(1200)
             record_shot(page, "10_dialogue_closeup.png", "Dialogue Close-Up (Mordecai)")
 
+            # 11: Floor 1 Hoarder Mini-Boss (close dialogue first)
+            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f1_r2', 420, 310); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.22, 0.56, 12.2)
+            record_shot(page, "11_f1_hoarder_miniboss.png", "Floor 1 Hoarder Mini-Boss")
+
+            # 12: Floor 2 Juicer Mini-Boss + Rev-Up Cultist
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(2); window.__PLAYTEST__.gotoRoom('f2_r2', 420, 310); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.20, 0.58, 12.5)
+            record_shot(page, "12_f2_juicer_miniboss.png", "Floor 2 Juicer Mini-Boss")
+
+            # 13: Floor 2 Krakaren Boss + Stairs
+            page.evaluate("() => { window.__PLAYTEST__.gotoRoom('f2_r4', 440, 310); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.18, 0.56, 13.5)
+            record_shot(page, "13_f2_krakaren_boss.png", "Floor 2 Krakaren Boss")
+
+            # 14: Floor 3 Circus Mini-Boss + Ruin Stalkers
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(3); window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.gotoRoom('f3_r2', 420, 310); }")
+            wait_for_assets(page)
+            snap_cam(page, 0.20, 0.56, 12.8)
+            record_shot(page, "14_f3_circus_stalkers.png", "Floor 3 Circus & Stalkers")
+
             final_tel = page.evaluate("() => window.__PLAYTEST__?.getTelemetry()")
             browser.close()
 

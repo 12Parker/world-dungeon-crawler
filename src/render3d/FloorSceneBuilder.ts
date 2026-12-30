@@ -50,8 +50,62 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
   });
   const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(rw, rd), floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.y = bp.theme === 'cinderblock' ? -0.02 : 0;
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
+
+  // Sculpted 3D flagstone tiles (single InstancedMesh draw call) on Floor 1
+  if (bp.theme === 'cinderblock') {
+    sharedAssetLoader.loadGLB('prop_floor').then((res) => {
+      if (!res) return;
+      let srcMesh: THREE.Mesh | null = null;
+      res.scene.traverse((o) => {
+        if (!srcMesh && o instanceof THREE.Mesh) srcMesh = o;
+      });
+      if (!srcMesh) return;
+      const found = srcMesh as THREE.Mesh;
+      const geom = found.geometry;
+      geom.computeBoundingBox();
+      const bbox = geom.boundingBox!;
+      const rawW = Math.max(0.01, bbox.max.x - bbox.min.x);
+      const rawH = Math.max(0.01, bbox.max.y - bbox.min.y);
+      const rawD = Math.max(0.01, bbox.max.z - bbox.min.z);
+      const cxRaw = (bbox.min.x + bbox.max.x) * 0.5;
+      const czRaw = (bbox.min.z + bbox.max.z) * 0.5;
+      const tileGeom = found.geometry.clone();
+      tileGeom.translate(-cxRaw, -bbox.max.y, -czRaw);
+      const mat = Array.isArray(found.material) ? found.material[0] : found.material;
+      const cols = 5;
+      const rows = 3;
+      const tileW = rw / cols;
+      const tileD = rd / rows;
+      const tileH = 0.22;
+      const sx = tileW / rawW;
+      const sy = tileH / rawH;
+      const sz = tileD / rawD;
+      const inst = new THREE.InstancedMesh(tileGeom, mat, cols * rows);
+      inst.receiveShadow = true;
+      inst.castShadow = false;
+      const dummy = new THREE.Object3D();
+      let idx = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const k = (r * 3 + c) % 4;
+          dummy.position.set(
+            -rw / 2 + (c + 0.5) * tileW,
+            0,
+            -rd / 2 + (r + 0.5) * tileD,
+          );
+          dummy.rotation.set(0, k * (Math.PI / 2), 0);
+          dummy.scale.set(k % 2 === 1 ? tileD / rawW : sx, sy, k % 2 === 1 ? tileW / rawD : sz);
+          dummy.updateMatrix();
+          inst.setMatrixAt(idx++, dummy.matrix);
+        }
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      group.add(inst);
+    });
+  }
 
   // 2. Perimeter Walls (cutouts implied by glowing door frames)
   const wallTex = pbr.getWallSet(bp.theme);
@@ -336,19 +390,19 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     }
   }
 
-  // Always place 2 warm torches on the north wall of Floor 1 rooms for cohesive torchlit stone mood
+  // Always place 2 warm standing brazier torches along the north wall of Floor 1 rooms
   if (bp.theme === 'cinderblock') {
     for (const offset of [-6.8, 6.8]) {
       const tx = offset;
-      const tz = -rd / 2 + 0.48;
+      const tz = -rd / 2 + 0.85;
       const tLight = new THREE.PointLight(0xffae42, 15, 14, 1.6);
-      tLight.position.set(tx, 2.1, tz);
+      tLight.position.set(tx, 1.85, tz);
       group.add(tLight);
       torchLights.push(tLight);
       sharedAssetLoader.loadGLB('prop_torch').then((res) => {
         if (!res) return;
         const norm = normalizeModel(res.scene, 1.55);
-        norm.position.set(tx, 0.45, tz);
+        norm.position.set(tx, 0, tz);
         group.add(norm);
       });
     }
@@ -406,8 +460,8 @@ export function buildRoom3D(bp: RoomBlueprint, pbr: ProceduralPBRTextures): Buil
     group.add(inner);
     sharedAssetLoader.loadGLB('prop_stairs').then((res) => {
       if (!res) return;
-      const norm = normalizeModel(res.scene, 1.45);
-      norm.position.set(toWorldX(st.x), -0.55, toWorldZ(st.y));
+      const norm = normalizeModel(res.scene, 1.35);
+      norm.position.set(toWorldX(st.x), -0.02, toWorldZ(st.y));
       group.add(norm);
     });
   }

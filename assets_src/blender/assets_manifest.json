@@ -1,7 +1,10 @@
 {
   "version": 1,
   "out_dir": "public/models",
-  "forbidden_extensions": ["KHR_materials_volume", "FB_ngon_encoding"],
+  "forbidden_extensions": [
+    "KHR_materials_volume",
+    "FB_ngon_encoding"
+  ],
   "assets": {
     "carl": {
       "status": "done",
@@ -37,7 +40,7 @@
       "h": 1.72,
       "tris": 28000,
       "rig": "humanoid_rigid",
-      "neck": 0.50,
+      "neck": 0.5,
       "r0": 0.19,
       "r1": 0.25,
       "notes": "Chibi ice mage companion"
@@ -62,7 +65,7 @@
       "tris": 26000,
       "rig": "humanoid_rigid",
       "neck": 0.74,
-      "r0": 0.10,
+      "r0": 0.1,
       "r1": 0.14,
       "notes": "Floor 3 Soul-Crystal Magister skeleton boss"
     },
@@ -100,7 +103,10 @@
       "h": 2.75,
       "tris": 12000,
       "rig": "static",
-      "crop_x": [0.0, 0.27],
+      "crop_x": [
+        0.0,
+        0.27
+      ],
       "notes": "Cropped plain stone pillar"
     },
     "prop_table": {
@@ -119,7 +125,9 @@
       "h": 1.65,
       "tris": 26000,
       "rig": "quadruped",
-      "aliases": ["funny_llama"],
+      "aliases": [
+        "funny_llama"
+      ],
       "notes": "Wide-eyed fluffy llama enemy"
     },
     "prop_barrel": {
@@ -130,8 +138,14 @@
       "tris": 14000,
       "rig": "static",
       "voronoi": {
-        "target": [-0.2943, -0.2805],
-        "exclude": [-0.1143, 0.1666],
+        "target": [
+          -0.2943,
+          -0.2805
+        ],
+        "exclude": [
+          -0.1143,
+          0.1666
+        ],
         "x_max_frac": 0.55
       },
       "notes": "Red-banded TNT fuse barrel cropped from wooden_barrels.glb"
@@ -143,7 +157,10 @@
       "h": 1.25,
       "tris": 14000,
       "rig": "static",
-      "crop_x": [0.615, 1.0],
+      "crop_x": [
+        0.615,
+        1.0
+      ],
       "notes": "Horizontal spigot keg on cradle cropped from wooden_barrels.glb"
     },
     "prop_wall": {
@@ -154,7 +171,9 @@
       "tris": 16000,
       "rig": "static",
       "align_longest_x": true,
-      "aliases": ["untitled_9"],
+      "aliases": [
+        "untitled_9"
+      ],
       "notes": "Modular stone brick wall panel (FBX + packed ORM)"
     },
     "prop_crates": {
@@ -166,110 +185,121 @@
       "notes": "Wave 1: Iron-banded wooden crates & clay jugs"
     },
     "prop_torch": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 1.55,
       "tris": 10000,
       "rig": "static",
-      "notes": "Wave 1: Standing wrought-iron brazier torch"
+      "notes": "Wave 1: Standing wrought-iron brazier torch",
+      "batch": 4,
+      "src": "prop_torch.glb"
     },
     "prop_stairs": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 1.45,
       "tris": 16000,
       "rig": "static",
-      "notes": "Wave 1: Carved descending stone stairwell"
+      "notes": "Wave 1: Carved descending stone stairwell",
+      "batch": 4,
+      "src": "prop_stairs.glb"
     },
     "prop_rubble": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 0.95,
       "tris": 10000,
       "rig": "static",
-      "notes": "Wave 1: Collapsed stone brick rubble pile"
+      "notes": "Wave 1: Collapsed stone brick rubble pile",
+      "batch": 4,
+      "src": "prop_rubble.glb"
     },
     "prop_chest": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 0.85,
       "tris": 12000,
       "rig": "static",
-      "notes": "Wave 1: Dark oak dungeon loot chest"
+      "notes": "Wave 1: Dark oak dungeon loot chest",
+      "batch": 4,
+      "src": "prop_chest.glb"
     },
     "goblin": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 1.24,
       "tris": 24000,
       "rig": "humanoid_rigid",
       "neck": 0.62,
       "r0": 0.14,
       "r1": 0.22,
-      "notes": "Wave 1: Stylized green Goblin Scrapper (set rig to humanoid_limbed if A-pose)"
+      "notes": "Wave 1: Stylized green Goblin Scrapper (set rig to humanoid_limbed if A-pose)",
+      "batch": 4,
+      "src": "goblin.glb"
     },
     "revup_cultist": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 1.74,
       "tris": 26000,
       "rig": "humanoid_rigid",
-      "neck": 0.70,
+      "neck": 0.7,
       "r0": 0.12,
       "r1": 0.18,
-      "notes": "Wave 1: Floor 2 teal-robed pyramid-scheme cultist"
+      "notes": "Wave 1: Floor 2 teal-robed pyramid-scheme cultist",
+      "batch": 4,
+      "src": "revup_cultist.glb"
     },
     "krakaren_boss": {
-      "status": "planned",
-      "wave": 1,
+      "status": "done",
       "h": 2.65,
       "tris": 30000,
       "rig": "tentacle_boss",
-      "notes": "Wave 1: Floor 2 bioluminescent kraken-dome boss"
+      "notes": "Wave 1: Floor 2 bioluminescent kraken-dome boss",
+      "batch": 4,
+      "src": "krakaren_boss.glb"
     },
     "hoarder_miniboss": {
-      "status": "planned",
-      "wave": 2,
+      "status": "done",
       "h": 2.25,
       "tris": 28000,
       "rig": "humanoid_rigid",
       "neck": 0.72,
       "r0": 0.12,
       "r1": 0.19,
-      "notes": "Wave 2: Floor 1 trash-den junk-armored mini-boss"
+      "notes": "Wave 2: Floor 1 trash-den junk-armored mini-boss",
+      "batch": 4,
+      "src": "hoarder_miniboss.glb"
     },
     "juicer_miniboss": {
-      "status": "planned",
-      "wave": 2,
+      "status": "done",
       "h": 2.32,
       "tris": 28000,
       "rig": "humanoid_rigid",
       "neck": 0.74,
       "r0": 0.11,
       "r1": 0.18,
-      "notes": "Wave 2: Floor 2 rage-mutant barbell mini-boss"
+      "notes": "Wave 2: Floor 2 rage-mutant barbell mini-boss",
+      "batch": 4,
+      "src": "juicer_miniboss.glb"
     },
     "ruin_stalker": {
-      "status": "planned",
-      "wave": 2,
+      "status": "done",
       "h": 1.85,
       "tris": 26000,
       "rig": "humanoid_rigid",
       "neck": 0.68,
       "r0": 0.12,
       "r1": 0.18,
-      "notes": "Wave 2: Floor 3 obsidian gargoyle nightgaunt"
+      "notes": "Wave 2: Floor 3 obsidian gargoyle nightgaunt",
+      "batch": 4,
+      "src": "ruin_stalker.glb"
     },
     "circus_miniboss": {
-      "status": "planned",
-      "wave": 2,
+      "status": "done",
       "h": 2.22,
       "tris": 28000,
       "rig": "humanoid_rigid",
       "neck": 0.72,
       "r0": 0.11,
       "r1": 0.17,
-      "notes": "Wave 2: Floor 3 dark-circus ringmaster mini-boss"
+      "notes": "Wave 2: Floor 3 dark-circus ringmaster mini-boss",
+      "batch": 4,
+      "src": "circus_miniboss.glb"
     },
     "bonker": {
       "status": "planned",
@@ -323,10 +353,22 @@
     "rage_elemental": {
       "status": "planned",
       "wave": 3,
-      "h": 2.20,
+      "h": 2.2,
       "tris": 26000,
       "rig": "tentacle_boss",
       "notes": "Wave 3: Swirling crimson-obsidian fiery rage elemental"
+    },
+    "prop_floor": {
+      "status": "done",
+      "batch": 4,
+      "src": "StoneFloor.zip",
+      "h": 0.25,
+      "tris": 10000,
+      "rig": "static",
+      "aliases": [
+        "stonefloor"
+      ],
+      "notes": "Batch 4: Sculpted 3D beveled stone flagstone floor tile (FBX + packed ORM)"
     }
   }
 }

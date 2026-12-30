@@ -920,26 +920,31 @@ def process_asset(key: str, cfg: dict, src_path: str, out_dir: str) -> str:
 
         _renormalize(obj, float(cfg["h"]), Vector)
 
+        # Weld split UV-island boundary vertices BEFORE decimating (critical for Tripo 1K GLBs!)
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bnd_before = sum(1 for e in bm.edges if e.is_boundary)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+        bnd_after = sum(1 for e in bm.edges if e.is_boundary)
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.data.update()
+        if bnd_before > 0:
+            print(f"  weld: boundary edges {bnd_before:,} -> {bnd_after:,}")
+
         # Decimate & clean shading
         cur_tris = sum(max(1, len(p.vertices) - 2) for p in obj.data.polygons)
         target_tris = int(cfg["tris"])
         if cur_tris > target_tris:
             mod = obj.modifiers.new("Decimate", "DECIMATE")
             mod.decimate_type = "COLLAPSE"
-            mod.ratio = max(0.005, min(1.0, target_tris / float(cur_tris)))
+            mod.ratio = max(0.001, min(1.0, target_tris / float(cur_tris)))
             mod.use_collapse_triangulate = False
             bpy.ops.object.select_all(action="DESELECT")
             obj.select_set(True)
             bpy.context.view_layer.objects.active = obj
             bpy.ops.object.modifier_apply(modifier=mod.name)
 
-        bpy.ops.object.select_all(action="DESELECT")
-        obj.select_set(True)
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.mesh.remove_doubles(threshold=0.0003)
-        bpy.ops.object.mode_set(mode="OBJECT")
         obj.data.polygons.foreach_set("use_smooth", [True] * len(obj.data.polygons))
         obj.data.update()
         final_tris = sum(max(1, len(p.vertices) - 2) for p in obj.data.polygons)
@@ -987,7 +992,8 @@ def cmd_qa_render(out_png: str, out_dir: str, keys: list[str]) -> int:
         pts = [m.matrix_world @ Vector(c) for m in meshes for c in m.bound_box]
         mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
         mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-        s = 1.8 / max(0.001, mx.z - mn.z)
+        max_dim = max(0.001, mx.x - mn.x, mx.y - mn.y, mx.z - mn.z)
+        s = 1.8 / max_dim
         for r in [o for o in new if o.parent is None]:
             r.scale = r.scale * s
             r.location = Vector((x - (mn.x + mx.x) * 0.5 * s, -(mn.y + mx.y) * 0.5 * s, -mn.z * s))
@@ -1003,10 +1009,10 @@ def cmd_qa_render(out_png: str, out_dir: str, keys: list[str]) -> int:
     cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
     bpy.context.collection.objects.link(cam)
     cx = max(0.0, (x - 2.6) * 0.5)
-    dist = max(6.5, len(keys) * 2.4)
-    cam.location = (cx + 1.4, -dist, 2.2)
-    cam.rotation_euler = (Vector((cx, 0, 0.9)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-    cam.data.lens = 42
+    dist = max(7.0, len(keys) * 2.95)
+    cam.location = (cx + 1.4, -dist, 2.5)
+    cam.rotation_euler = (Vector((cx, 0, 0.8)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    cam.data.lens = 36
     bpy.context.scene.camera = cam
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_EEVEE"

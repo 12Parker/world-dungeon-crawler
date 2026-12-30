@@ -501,15 +501,16 @@ interface EnemyGLBSpec {
 const ENEMY_GLB_MAP: Record<string, EnemyGLBSpec> = {
   goblin: { key: 'goblin', height: 1.24 },
   meth_llama: { key: 'meth_llama', height: 1.65 },
-  revup_cultist: { key: 'revup_cultist', height: 1.74, tint: 0x45b5a8, tintStrength: 0.45 },
+  revup_cultist: { key: 'revup_cultist', height: 1.74 },
   bonker: { key: 'bonker', height: 1.98, tint: 0x9c7853, tintStrength: 0.22 },
-  ruin_stalker: { key: 'ruin_stalker', height: 1.85, tint: 0x5889c4, tintStrength: 0.45 },
+  ruin_stalker: { key: 'ruin_stalker', height: 1.85 },
   shock_chomper: { key: 'shock_chomper', height: 0.96, tint: 0x38b6d6, tintStrength: 0.5 },
   gobdozer_boss: { key: 'gobdozer_boss', height: 2.0 },
+  krakaren_boss: { key: 'krakaren_boss', height: 2.65 },
   magister_boss: { key: 'magister_boss', height: 2.48 },
-  hoarder_miniboss: { key: 'bonker', height: 2.25, tint: 0xa38252, tintStrength: 0.4 },
-  juicer_miniboss: { key: 'bonker', height: 2.32, tint: 0xe07a38, tintStrength: 0.42 },
-  circus_miniboss: { key: 'survivor', height: 2.22, tint: 0xc97b38, tintStrength: 0.45 },
+  hoarder_miniboss: { key: 'hoarder_miniboss', height: 2.25 },
+  juicer_miniboss: { key: 'juicer_miniboss', height: 2.32 },
+  circus_miniboss: { key: 'circus_miniboss', height: 2.22 },
   pooka_miniboss: { key: 'survivor', height: 2.15, tint: 0xd97706, tintStrength: 0.42 },
 };
 
@@ -534,7 +535,7 @@ export function createEnemyMesh3D(
   ring.position.y = 0.025;
   g.add(ring);
 
-  // Immediate placeholder (kept for Krakaren & Rage Elemental bespoke sculpts!)
+  // Immediate placeholder (kept for Rage Elemental bespoke sculpt, replaced for Krakaren once GLB loads!)
   const placeholder = new THREE.Group();
   const baseMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(colorHex),
@@ -557,10 +558,7 @@ export function createEnemyMesh3D(
       placeholder.add(tent);
     }
     g.add(placeholder);
-    return g;
-  }
-
-  if (isRage) {
+  } else if (isRage) {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2;
       const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.48), baseMat);
@@ -569,13 +567,13 @@ export function createEnemyMesh3D(
     }
     g.add(placeholder);
     return g;
+  } else {
+    // Temporary cylinder while GLB streams in
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.45, r * 0.55, r * 1.45, 8), baseMat);
+    body.position.y = r * 0.72;
+    placeholder.add(body);
+    g.add(placeholder);
   }
-
-  // Temporary cylinder while GLB streams in
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.45, r * 0.55, r * 1.45, 8), baseMat);
-  body.position.y = r * 0.72;
-  placeholder.add(body);
-  g.add(placeholder);
 
   // Special multi-ghoul fused Amalgam boss using 3 KayKit ghoul_minion.glb!
   if (kind === 'ghoul_amalgam_boss') {

@@ -266,6 +266,41 @@ def main() -> int:
             snap_cam(page, 0.20, 0.56, 15.2)
             record_shot(page, "14_f3_circus_stalkers.png", "Floor 3 Circus & Stalkers")
 
+            # 16-19: Illustrated Flat-2D Scene Modals (Safe Room, Bar, Crafting, Odette)
+            page.evaluate("() => { window.__PLAYTEST__.startFloor(1); window.__PLAYTEST__.gotoRoom('f1_r0'); }")
+            wait_for_assets(page)
+
+            page.evaluate("() => window.__PLAYTEST__.triggerAction('openSafeRoom')")
+            page.wait_for_timeout(500)
+            record_shot(page, "16_scene_saferoom.png", "2D Scene: Safe Room")
+
+            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.triggerAction('openBar'); }")
+            page.wait_for_timeout(500)
+            record_shot(page, "17_scene_bar.png", "2D Scene: Dungeon Bar")
+
+            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.triggerAction('openCrafting'); }")
+            page.wait_for_timeout(500)
+            record_shot(page, "18_scene_crafting.png", "2D Scene: Crafting Bench")
+
+            page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.triggerAction('openOdette'); }")
+            page.wait_for_timeout(500)
+            record_shot(page, "19_scene_odette.png", "2D Scene: Odette Stage")
+
+            # 19b: Verify Green Room scene asset + all 5 /assets/scenes/*.jpg return HTTP 200
+            scene_checks = page.evaluate("""async () => {
+                const names = ['safe_room.jpg', 'dungeon_bar.jpg', 'crafting_bench.jpg', 'odette_stage.jpg', 'green_room_zev.jpg'];
+                const out = {};
+                for (const n of names) {
+                    const r = await fetch('/assets/scenes/' + n);
+                    out[n] = r.status;
+                }
+                return out;
+            }""")
+            for sname, sstatus in scene_checks.items():
+                if sstatus != 200:
+                    http_errors.append({"url": f"/assets/scenes/{sname}", "status": sstatus})
+            print(f"  [SCENES] HTTP statuses: {scene_checks}", flush=True)
+
             final_tel = page.evaluate("() => window.__PLAYTEST__?.getTelemetry()")
             browser.close()
 

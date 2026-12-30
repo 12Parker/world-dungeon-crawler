@@ -50,6 +50,7 @@ interface HallRecord {
 export default function App() {
   const [started, setStarted] = useState(false);
   const [safeRoomOpen, setSafeRoomOpen] = useState(false);
+  const [safeRoomInitialTab, setSafeRoomInitialTab] = useState<'sanctuary' | 'diner' | 'crafting'>('sanctuary');
   const [cookbookOpen, setCookbookOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
   const [bagInitialTab, setBagInitialTab] = useState<'inventory' | 'skills' | 'crafting'>('inventory');
@@ -104,8 +105,11 @@ export default function App() {
       | 'interact'
       | 'katiaStance'
       | 'openBag'
+      | 'openCrafting'
       | 'openDialogue'
       | 'openSafeRoom'
+      | 'openBar'
+      | 'openOdette'
       | 'closeModals';
     const api = {
       startFloor: (f: FloorNumber) => {
@@ -151,10 +155,25 @@ export default function App() {
           setBagInitialTab('inventory');
           setBagOpen(true);
         }
+        else if (action === 'openCrafting') {
+          setBagInitialTab('crafting');
+          setBagOpen(true);
+        }
         else if (action === 'openDialogue') setDialogueOpen(true);
-        else if (action === 'openSafeRoom') setSafeRoomOpen(true);
+        else if (action === 'openSafeRoom') {
+          setSafeRoomInitialTab('sanctuary');
+          setSafeRoomOpen(true);
+        }
+        else if (action === 'openBar') {
+          setSafeRoomInitialTab('diner');
+          setSafeRoomOpen(true);
+        }
+        else if (action === 'openOdette') {
+          sim.pendingOdetteNextFloor = 2;
+        }
         else if (action === 'closeModals') {
           sim.floor3NeedsSelection = false;
+          sim.pendingOdetteNextFloor = null;
           setSafeRoomOpen(false);
           setCookbookOpen(false);
           setBagOpen(false);
@@ -364,6 +383,7 @@ export default function App() {
       return;
     }
     if (sim.isInSafeRoom()) {
+      setSafeRoomInitialTab('sanctuary');
       setSafeRoomOpen((v) => !v);
       return;
     }
@@ -604,9 +624,28 @@ export default function App() {
               color: snap.inSafeRoom ? 'var(--accent-emerald)' : undefined,
             }}
             disabled={!snap.inSafeRoom}
-            onClick={() => setSafeRoomOpen(true)}
+            onClick={() => {
+              setSafeRoomInitialTab('sanctuary');
+              setSafeRoomOpen(true);
+            }}
           >
             Safe Room ({snap.lootBoxes.length} Boxes) [E]
+          </button>
+
+          <button
+            id="btn-open-bar"
+            className="btn-ghost"
+            style={{
+              borderColor: snap.inSafeRoom ? 'var(--accent-cyan)' : undefined,
+              color: snap.inSafeRoom ? 'var(--accent-cyan)' : undefined,
+            }}
+            disabled={!snap.inSafeRoom}
+            onClick={() => {
+              setSafeRoomInitialTab('diner');
+              setSafeRoomOpen(true);
+            }}
+          >
+            Bar
           </button>
 
           {snap.stats.cookbookUnlocked && (
@@ -1122,6 +1161,8 @@ export default function App() {
       <Suspense fallback={null}>
       {safeRoomOpen && (
         <SafeRoomModal
+          key={safeRoomInitialTab}
+          initialTab={safeRoomInitialTab}
           snap={snap}
           onClose={() => setSafeRoomOpen(false)}
           onOpenBox={(id) => sim.openLootBox(id)}
@@ -1156,6 +1197,7 @@ export default function App() {
         <OdetteTalkShowModal
           nextFloor={snap.pendingOdetteNextFloor}
           highlightReel={snap.floorHighlight}
+          viewers={snap.viewers}
           onCompleteChoice={(choice, nf, zevBonus) => sim.resolveOdetteChoice(choice, nf, zevBonus)}
         />
       )}

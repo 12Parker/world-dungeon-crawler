@@ -337,10 +337,20 @@ export function InventorySkillsModal({
           </div>
         ) : tab === 'crafting' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              <span>Empty Glass Flasks: <strong style={{ color: 'var(--accent-cyan)' }}>{flaskCount}</strong></span>
-              <span>Goblin Blast Powder: <strong style={{ color: 'var(--accent-amber)' }}>{powderCount}</strong></span>
-              <span>Dungeon Junk / Salvage: <strong style={{ color: 'var(--accent-emerald)' }}>{junkCount}</strong></span>
+            <div className="scene-hero-stage compact">
+              <img src="/assets/scenes/crafting_bench.jpg" alt="Carl's Sapper and Alchemy Workbench" className="scene-hero-img" />
+              <div className="scene-hero-vignette" />
+              <div className="scene-hero-top">
+                <span className="scene-hero-pill" style={{ color: 'var(--accent-cyan)' }}>
+                  IMPROVISED FIELD WORKBENCH
+                </span>
+                <span className="scene-live-pill">
+                  {flaskCount} Flasks • {powderCount} Powder • {junkCount} Salvage
+                </span>
+              </div>
+              <div className="scene-hero-caption">
+                <h2 style={{ fontSize: '1.1rem' }}>Combine Salvage, Flasks &amp; Propellant</h2>
+              </div>
             </div>
             {craftNotice && (
               <div style={{ padding: '7px 10px', borderRadius: 6, background: 'rgba(16,185,129,0.16)', border: '1px solid var(--accent-emerald)', fontSize: '0.78rem', color: '#a7f3d0' }}>

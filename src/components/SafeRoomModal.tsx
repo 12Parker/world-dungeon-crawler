@@ -13,6 +13,7 @@ import type { GearItem, LootBox } from '../types/game';
 
 interface Props {
   snap: UIStateSnapshot;
+  initialTab?: 'sanctuary' | 'diner' | 'crafting';
   onClose: () => void;
   onOpenBox: (id: string) => GearItem | null;
   onUseRestroom: () => void;
@@ -30,6 +31,7 @@ interface Props {
 
 export function SafeRoomModal({
   snap,
+  initialTab = 'sanctuary',
   onClose,
   onOpenBox,
   onUseRestroom,
@@ -44,7 +46,7 @@ export function SafeRoomModal({
   onHaggle,
   haggleActive,
 }: Props) {
-  const [tab, setTab] = useState<'sanctuary' | 'diner' | 'crafting'>('sanctuary');
+  const [tab, setTab] = useState<'sanctuary' | 'diner' | 'crafting'>(initialTab);
   const [lastUnboxed, setLastUnboxed] = useState<GearItem | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -57,25 +59,53 @@ export function SafeRoomModal({
   const powderCount = snap.inventory.find((i) => i.id === GOBLIN_POWDER_ID)?.count ?? 0;
   const junkCount = snap.inventory.filter((i) => i.category === 'junk').reduce((sum, i) => sum + i.count, 0);
 
+  const heroMeta =
+    tab === 'diner'
+      ? {
+          img: '/assets/scenes/dungeon_bar.jpg',
+          pill: 'BOPCA TAPROOM // BAR & SYNDICATE VENDORS',
+          title: 'Diner, Bar & Club Vendors',
+          sub: `Floor ${snap.floor} Hangout`,
+        }
+      : tab === 'crafting'
+      ? {
+          img: '/assets/scenes/crafting_bench.jpg',
+          pill: 'WORKBENCH // ALCHEMY & SAPPER TABLE',
+          title: 'Carl’s Sapper & Mordecai’s Alchemy Bench',
+          sub: `${flaskCount}F • ${powderCount}P • ${junkCount}J`,
+        }
+      : {
+          img: '/assets/scenes/safe_room.jpg',
+          pill: 'SANCTUARY ZONE // BOPCA PROTECTOR HAVEN',
+          title: snap.floor === 4 ? 'Personal Space Sanctuary (Station #83)' : 'Bopca Safe Room Sanctuary',
+          sub: `${snap.lootBoxes.length} Unopened Boxes`,
+        };
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-window" style={{ maxWidth: 820 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div>
-            <span className="eyebrow-mono" style={{ color: 'var(--accent-emerald)' }}>
-              SANCTUARY ZONE // BOPCA PROTECTOR DINER
+      <div className="scene-modal-window">
+        <div className="scene-hero-stage">
+          <img src={heroMeta.img} alt={heroMeta.title} className="scene-hero-img" />
+          <div className="scene-hero-vignette" />
+          <div className="scene-hero-top">
+            <span className="scene-hero-pill" style={{ color: tab === 'diner' ? 'var(--accent-cyan)' : 'var(--accent-emerald)' }}>
+              {heroMeta.pill}
             </span>
-            <h2 style={{ margin: '4px 0 0', fontSize: '1.25rem' }}>
-              {snap.floor === 4 ? 'Personal Space & Crafting Den (Station #83)' : 'Safe Room, Diner, Vendors & Workbenches'}
-            </h2>
+            <button id="btn-close-saferoom" className="btn-ghost" style={{ background: 'rgba(9,13,22,0.85)' }} onClick={onClose}>
+              Return to Dungeon [ESC]
+            </button>
           </div>
-          <button id="btn-close-saferoom" className="btn-ghost" onClick={onClose}>
-            Return to Dungeon [ESC]
-          </button>
+          <div className="scene-hero-caption">
+            <h2>{heroMeta.title}</h2>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--accent-amber)', fontWeight: 700 }}>
+              {heroMeta.sub} • {snap.stats.gold}g
+            </span>
+          </div>
         </div>
 
+        <div className="scene-body">
         {/* Navigation Tabs */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 4, alignItems: 'center' }}>
           <button
             className={tab === 'sanctuary' ? 'btn-primary' : 'btn-ghost'}
             onClick={() => setTab('sanctuary')}
@@ -86,7 +116,7 @@ export function SafeRoomModal({
             className={tab === 'diner' ? 'btn-primary' : 'btn-ghost'}
             onClick={() => setTab('diner')}
           >
-            Bopca Diner &amp; Vendors
+            Diner, Bar &amp; Vendors
           </button>
           <button
             className={tab === 'crafting' ? 'btn-primary' : 'btn-ghost'}
@@ -467,6 +497,7 @@ export function SafeRoomModal({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

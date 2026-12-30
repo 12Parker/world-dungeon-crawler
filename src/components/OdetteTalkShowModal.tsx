@@ -7,29 +7,51 @@ import { PortraitAvatar } from './PortraitAvatar';
 interface Props {
   nextFloor: 2 | 3 | 4;
   highlightReel: FloorHighlightReel | null;
+  viewers?: number;
   onCompleteChoice: (choice: OdetteChoice, nextFloor: 2 | 3 | 4, zevBonus?: { gold: number; viewers: number }) => void;
 }
 
-export function OdetteTalkShowModal({ nextFloor, highlightReel, onCompleteChoice }: Props) {
+export function OdetteTalkShowModal({ nextFloor, highlightReel, viewers, onCompleteChoice }: Props) {
   const episode = ODETTE_INTERVIEWS[nextFloor];
   const cipher = ZEV_CIPHER_PUZZLES[nextFloor];
   const [stage, setStage] = useState<'highlight' | 'green_room' | 'on_air'>('highlight');
   const [zevPicked, setZevPicked] = useState<ZevCipherOption | null>(null);
   const [picked, setPicked] = useState<OdetteChoice | null>(null);
 
+  const stageImg = stage === 'green_room' ? '/assets/scenes/green_room_zev.jpg' : '/assets/scenes/odette_stage.jpg';
+  const stageTitle =
+    stage === 'highlight'
+      ? `Part 1: Floor ${nextFloor - 1} Broadcast Highlight Reel`
+      : stage === 'green_room'
+      ? 'Part 2: Coded Green Room Chat with Zev (90s Sitcom Cipher)'
+      : 'Part 3: Live Before Trillions of Syndicate Viewers';
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-window" style={{ maxWidth: 760 }}>
-        <span className="eyebrow-mono" style={{ color: 'var(--accent-cyan)' }}>
-          {episode.showTitle}
-        </span>
-        <h2 style={{ margin: '4px 0 12px', fontSize: '1.35rem' }}>
-          {stage === 'highlight'
-            ? `Part 1: Floor ${nextFloor - 1} Broadcast Highlight Reel`
-            : stage === 'green_room'
-            ? 'Part 2: Coded Green Room Chat with Zev (90s Sitcom Cipher)'
-            : 'Part 3: Live Before Trillions of Syndicate Viewers'}
-        </h2>
+      <div className="scene-modal-window">
+        <div className="scene-hero-stage tall">
+          <img src={stageImg} alt={stageTitle} className="scene-hero-img" />
+          <div className="scene-hero-vignette" />
+          <div className="scene-hero-top">
+            <span className="scene-hero-pill" style={{ color: stage === 'green_room' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+              {episode.showTitle}
+            </span>
+            {stage === 'green_room' ? (
+              <span className="scene-live-pill alert">● BORANT CENSOR DRONE</span>
+            ) : (
+              <span className="scene-live-pill">
+                ● LIVE{viewers ? `: ${(viewers / 1_000_000 >= 1 ? `${(viewers / 1_000_000).toFixed(1)}M` : viewers.toLocaleString())} VIEWERS` : ' BROADCAST'}
+              </span>
+            )}
+          </div>
+          <div className="scene-hero-caption">
+            <h2>{stageTitle}</h2>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+              {stage === 'green_room' ? 'ON AIR IN 00:45' : 'SYNDICATE CHANNEL 1'}
+            </span>
+          </div>
+        </div>
+        <div className="scene-body">
 
         {stage === 'highlight' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -182,6 +204,7 @@ export function OdetteTalkShowModal({ nextFloor, highlightReel, onCompleteChoice
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

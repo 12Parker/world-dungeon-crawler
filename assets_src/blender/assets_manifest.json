@@ -1,0 +1,332 @@
+{
+  "version": 1,
+  "out_dir": "public/models",
+  "forbidden_extensions": ["KHR_materials_volume", "FB_ngon_encoding"],
+  "assets": {
+    "carl": {
+      "status": "done",
+      "batch": 1,
+      "src": "model3_e899667b.glb",
+      "h": 1.88,
+      "tris": 28000,
+      "rig": "humanoid_limbed",
+      "notes": "Barefoot brawler Carl (A-pose, 15-bone rig)"
+    },
+    "donut": {
+      "status": "done",
+      "batch": 1,
+      "src": "model2_d56e9edf.glb",
+      "h": 0.58,
+      "tris": 26000,
+      "rig": "quadruped",
+      "notes": "Princess Donut Persian cat with gold tiara"
+    },
+    "mordecai": {
+      "status": "done",
+      "batch": 1,
+      "src": "model1_a33fa807.glb",
+      "h": 1.55,
+      "tris": 26000,
+      "rig": "idle_npc",
+      "notes": "Rat-kin guild manager Mordecai"
+    },
+    "elle": {
+      "status": "done",
+      "batch": 2,
+      "src": "ice_mage.glb",
+      "h": 1.72,
+      "tris": 28000,
+      "rig": "humanoid_rigid",
+      "neck": 0.50,
+      "r0": 0.19,
+      "r1": 0.25,
+      "notes": "Chibi ice mage companion"
+    },
+    "katia": {
+      "status": "done",
+      "batch": 2,
+      "src": "female_knight.glb",
+      "h": 1.86,
+      "tris": 28000,
+      "rig": "humanoid_rigid",
+      "neck": 0.74,
+      "r0": 0.11,
+      "r1": 0.16,
+      "notes": "Armoured knight companion with glowing teal shield"
+    },
+    "magister_boss": {
+      "status": "done",
+      "batch": 2,
+      "src": "skeleton_mage.glb",
+      "h": 2.48,
+      "tris": 26000,
+      "rig": "humanoid_rigid",
+      "neck": 0.74,
+      "r0": 0.10,
+      "r1": 0.14,
+      "notes": "Floor 3 Soul-Crystal Magister skeleton boss"
+    },
+    "mongo": {
+      "status": "done",
+      "batch": 2,
+      "src": "raptor.glb",
+      "h": 1.28,
+      "tris": 30000,
+      "rig": "raptor",
+      "notes": "Feathered teal Velociraptor companion"
+    },
+    "gobdozer_boss": {
+      "status": "done",
+      "batch": 2,
+      "src": "steam_tank.glb",
+      "h": 2.0,
+      "tris": 34000,
+      "rig": "tank",
+      "notes": "Floor 1 Gob-Dozer steampunk bulldozer boss"
+    },
+    "prop_arch": {
+      "status": "done",
+      "batch": 2,
+      "src": "archway.glb",
+      "h": 2.65,
+      "tris": 24000,
+      "rig": "static",
+      "notes": "Stone doorway archway with two lit torches"
+    },
+    "prop_pillar": {
+      "status": "done",
+      "batch": 2,
+      "src": "pillars.glb",
+      "h": 2.75,
+      "tris": 12000,
+      "rig": "static",
+      "crop_x": [0.0, 0.27],
+      "notes": "Cropped plain stone pillar"
+    },
+    "prop_table": {
+      "status": "done",
+      "batch": 2,
+      "src": "chest_table.glb",
+      "h": 0.92,
+      "tris": 30000,
+      "rig": "static",
+      "notes": "Safe Room table, mug, candle, and chests"
+    },
+    "meth_llama": {
+      "status": "done",
+      "batch": 3,
+      "src": "funny_llama.glb",
+      "h": 1.65,
+      "tris": 26000,
+      "rig": "quadruped",
+      "aliases": ["funny_llama"],
+      "notes": "Wide-eyed fluffy llama enemy"
+    },
+    "prop_barrel": {
+      "status": "done",
+      "batch": 3,
+      "src": "wooden_barrels.glb",
+      "h": 1.0,
+      "tris": 14000,
+      "rig": "static",
+      "voronoi": {
+        "target": [-0.2943, -0.2805],
+        "exclude": [-0.1143, 0.1666],
+        "x_max_frac": 0.55
+      },
+      "notes": "Red-banded TNT fuse barrel cropped from wooden_barrels.glb"
+    },
+    "prop_keg": {
+      "status": "done",
+      "batch": 3,
+      "src": "wooden_barrels.glb",
+      "h": 1.25,
+      "tris": 14000,
+      "rig": "static",
+      "crop_x": [0.615, 1.0],
+      "notes": "Horizontal spigot keg on cradle cropped from wooden_barrels.glb"
+    },
+    "prop_wall": {
+      "status": "done",
+      "batch": 3,
+      "src": "untitled_9.zip",
+      "h": 2.3,
+      "tris": 16000,
+      "rig": "static",
+      "align_longest_x": true,
+      "aliases": ["untitled_9"],
+      "notes": "Modular stone brick wall panel (FBX + packed ORM)"
+    },
+    "prop_crates": {
+      "status": "planned",
+      "wave": 1,
+      "h": 1.55,
+      "tris": 14000,
+      "rig": "static",
+      "notes": "Wave 1: Iron-banded wooden crates & clay jugs"
+    },
+    "prop_torch": {
+      "status": "planned",
+      "wave": 1,
+      "h": 1.55,
+      "tris": 10000,
+      "rig": "static",
+      "notes": "Wave 1: Standing wrought-iron brazier torch"
+    },
+    "prop_stairs": {
+      "status": "planned",
+      "wave": 1,
+      "h": 1.45,
+      "tris": 16000,
+      "rig": "static",
+      "notes": "Wave 1: Carved descending stone stairwell"
+    },
+    "prop_rubble": {
+      "status": "planned",
+      "wave": 1,
+      "h": 0.95,
+      "tris": 10000,
+      "rig": "static",
+      "notes": "Wave 1: Collapsed stone brick rubble pile"
+    },
+    "prop_chest": {
+      "status": "planned",
+      "wave": 1,
+      "h": 0.85,
+      "tris": 12000,
+      "rig": "static",
+      "notes": "Wave 1: Dark oak dungeon loot chest"
+    },
+    "goblin": {
+      "status": "planned",
+      "wave": 1,
+      "h": 1.24,
+      "tris": 24000,
+      "rig": "humanoid_rigid",
+      "neck": 0.62,
+      "r0": 0.14,
+      "r1": 0.22,
+      "notes": "Wave 1: Stylized green Goblin Scrapper (set rig to humanoid_limbed if A-pose)"
+    },
+    "revup_cultist": {
+      "status": "planned",
+      "wave": 1,
+      "h": 1.74,
+      "tris": 26000,
+      "rig": "humanoid_rigid",
+      "neck": 0.70,
+      "r0": 0.12,
+      "r1": 0.18,
+      "notes": "Wave 1: Floor 2 teal-robed pyramid-scheme cultist"
+    },
+    "krakaren_boss": {
+      "status": "planned",
+      "wave": 1,
+      "h": 2.65,
+      "tris": 30000,
+      "rig": "tentacle_boss",
+      "notes": "Wave 1: Floor 2 bioluminescent kraken-dome boss"
+    },
+    "hoarder_miniboss": {
+      "status": "planned",
+      "wave": 2,
+      "h": 2.25,
+      "tris": 28000,
+      "rig": "humanoid_rigid",
+      "neck": 0.72,
+      "r0": 0.12,
+      "r1": 0.19,
+      "notes": "Wave 2: Floor 1 trash-den junk-armored mini-boss"
+    },
+    "juicer_miniboss": {
+      "status": "planned",
+      "wave": 2,
+      "h": 2.32,
+      "tris": 28000,
+      "rig": "humanoid_rigid",
+      "neck": 0.74,
+      "r0": 0.11,
+      "r1": 0.18,
+      "notes": "Wave 2: Floor 2 rage-mutant barbell mini-boss"
+    },
+    "ruin_stalker": {
+      "status": "planned",
+      "wave": 2,
+      "h": 1.85,
+      "tris": 26000,
+      "rig": "humanoid_rigid",
+      "neck": 0.68,
+      "r0": 0.12,
+      "r1": 0.18,
+      "notes": "Wave 2: Floor 3 obsidian gargoyle nightgaunt"
+    },
+    "circus_miniboss": {
+      "status": "planned",
+      "wave": 2,
+      "h": 2.22,
+      "tris": 28000,
+      "rig": "humanoid_rigid",
+      "neck": 0.72,
+      "r0": 0.11,
+      "r1": 0.17,
+      "notes": "Wave 2: Floor 3 dark-circus ringmaster mini-boss"
+    },
+    "bonker": {
+      "status": "planned",
+      "wave": 3,
+      "h": 1.98,
+      "tris": 26000,
+      "rig": "humanoid_rigid",
+      "neck": 0.72,
+      "r0": 0.12,
+      "r1": 0.18,
+      "notes": "Wave 3: Floor 4 subterranean cave-troll club brute"
+    },
+    "shock_chomper": {
+      "status": "planned",
+      "wave": 3,
+      "h": 0.96,
+      "tris": 24000,
+      "rig": "quadruped",
+      "notes": "Wave 3: Floor 4 electrified rail-hound quadruped"
+    },
+    "ghoul_minion": {
+      "status": "planned",
+      "wave": 3,
+      "h": 1.75,
+      "tris": 24000,
+      "rig": "humanoid_rigid",
+      "neck": 0.68,
+      "r0": 0.12,
+      "r1": 0.18,
+      "notes": "Wave 3: Floor 4 subway tunnel ghoul"
+    },
+    "pooka_miniboss": {
+      "status": "planned",
+      "wave": 3,
+      "h": 2.15,
+      "tris": 26000,
+      "rig": "humanoid_rigid",
+      "neck": 0.68,
+      "r0": 0.12,
+      "r1": 0.18,
+      "notes": "Wave 3: Floor 4 glowing-vial trickster mini-boss"
+    },
+    "survivor": {
+      "status": "planned",
+      "wave": 3,
+      "h": 1.75,
+      "tris": 26000,
+      "rig": "humanoid_limbed",
+      "notes": "Wave 3: Rescuable Earth crawler survivor (A-pose)"
+    },
+    "rage_elemental": {
+      "status": "planned",
+      "wave": 3,
+      "h": 2.20,
+      "tris": 26000,
+      "rig": "tentacle_boss",
+      "notes": "Wave 3: Swirling crimson-obsidian fiery rage elemental"
+    }
+  }
+}

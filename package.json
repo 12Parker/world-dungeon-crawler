@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "playtest": "python3 scripts/playtest.py"
+    "playtest": "python3 scripts/playtest.py",
+    "verify-models": "python3 assets_src/blender/optimize_assets.py --verify"
   },
   "dependencies": {
     "@types/three": "^0.188.0",

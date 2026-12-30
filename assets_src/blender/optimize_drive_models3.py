@@ -1,4 +1,5 @@
-"""Batch 3: optimize + rig the third set of Drive Tripo3D models.
+"""[Legacy Batch 3 — see unified optimize_assets.py + assets_manifest.json]
+Batch 3: optimize + rig the third set of Drive Tripo3D models.
 
 Usage (headless Blender 4.0+):
     blender --background --python assets_src/blender/optimize_drive_models3.py [-- key key ...]

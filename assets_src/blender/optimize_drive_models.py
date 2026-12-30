@@ -1,4 +1,5 @@
-"""Optimize, downscale textures, auto-rig, animate, and export Tripo GLBs from Google Drive.
+"""[Legacy Batch 1 — see unified optimize_assets.py + assets_manifest.json]
+Optimize, downscale textures, auto-rig, animate, and export Tripo GLBs from Google Drive.
 
 Usage (headless Blender 4.0+):
     blender --background --python assets_src/blender/optimize_drive_models.py

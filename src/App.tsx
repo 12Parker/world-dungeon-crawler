@@ -1201,6 +1201,8 @@ export default function App() {
           nextFloor={snap.pendingOdetteNextFloor}
           highlightReel={snap.floorHighlight}
           viewers={snap.viewers}
+          campaignFlags={snap.campaign.flags}
+          onCompleteSession={(payload) => sim.resolveOdetteSession(payload)}
           onCompleteChoice={(choice, nf, zevBonus) => sim.resolveOdetteChoice(choice, nf, zevBonus)}
         />
       )}

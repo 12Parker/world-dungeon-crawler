@@ -628,6 +628,47 @@ export class GameSimulation {
     this.loadFloor(nextFloor, false);
   }
 
+  public resolveOdetteSession(params: {
+    nextFloor: 2 | 3 | 4;
+    viewerBonus: number;
+    favoriteBonus: number;
+    goldBonus: number;
+    affinity: 'anarchist' | 'royal' | 'foot';
+    censorHeatDelta: number;
+    unlockedFlags: string[];
+    closingLine: string;
+    transcript: Array<{ floor: 2 | 3 | 4; stage: 'green_room' | 'on_air'; speaker: string; text: string }>;
+  }): void {
+    this.viewers += Math.max(0, Math.round(params.viewerBonus));
+    this.favorites += Math.max(0, Math.round(params.favoriteBonus));
+    if (params.goldBonus > 0) this.stats.gold += Math.round(params.goldBonus);
+    if (params.affinity === 'anarchist') this.ai.telemetry.stasisCaptures += 1;
+    if (params.affinity === 'royal') this.ai.telemetry.donutMissileCasts += 3;
+    if (params.affinity === 'foot') this.ai.telemetry.stompKills += 1;
+
+    const archetype =
+      params.affinity === 'anarchist'
+        ? 'STASIS_SABOTEUR'
+        : params.affinity === 'royal'
+        ? 'ROYAL_SHOWRUNNER'
+        : 'BAREFOOT_BRAWLER';
+    const sponsorBox = this.ai.mintAdaptiveBox('Fan-Voted', `Odette Talk Show (${archetype})`, archetype);
+    this.lootBoxes.unshift(sponsorBox);
+
+    this.campaign.addCensorHeat(params.censorHeatDelta);
+    for (const fl of params.unlockedFlags) {
+      if (fl) this.campaign.setFlag(fl, true);
+    }
+    for (const entry of params.transcript) {
+      this.campaign.appendInterviewTurn(entry);
+    }
+
+    this.evaluateAI();
+    this.grantSkillXp('crowd_work', 38);
+    this.pushChat('ODETTE_TV', params.closingLine, true);
+    this.loadFloor(params.nextFloor, false);
+  }
+
   public setKey(code: string, down: boolean): void {
     const k = code.toLowerCase();
     if (down) {

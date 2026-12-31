@@ -1181,6 +1181,7 @@ export default function App() {
           onBuyShopItem={(id) => sim.buyShopItem(id)}
           onCraftAlchemy={(id) => sim.craftAlchemy(id)}
           onCraftSapper={(id) => sim.craftSapper(id)}
+          onExperiment={(sel) => sim.runExperimentalCraft(sel)}
           haggleActive={haggleWon}
           onHaggle={() =>
             setActiveCheck(
@@ -1232,11 +1233,16 @@ export default function App() {
           onCraftBandage={() => sim.craftFieldBandage()}
           onCraftAlchemy={(id) => sim.craftAlchemy(id)}
           onCraftSapper={(id) => sim.craftSapper(id)}
+          onExperiment={(sel) => sim.runExperimentalCraft(sel)}
         />
       )}
 
       {cookbookOpen && (
-        <CookbookModal showrunnerScanning={snap.showrunnerScanning} onClose={() => setCookbookOpen(false)} />
+        <CookbookModal
+          showrunnerScanning={snap.showrunnerScanning}
+          discoveredRecipeIds={snap.campaign.discoveredRecipes}
+          onClose={() => setCookbookOpen(false)}
+        />
       )}
 
       {activeCheck && (

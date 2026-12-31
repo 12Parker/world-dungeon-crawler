@@ -24,14 +24,19 @@ import {
   OperationType,
 } from '../firebase';
 import { INITIAL_COOKBOOK_ENTRIES } from '../story/StorylineData';
+import { SIGNATURE_CRAFTS } from '../systems/ExperimentalCrafting';
 import type { CookbookEntry } from '../types/game';
 
 interface Props {
   showrunnerScanning: boolean;
+  discoveredRecipeIds?: string[];
   onClose: () => void;
 }
 
-export function CookbookModal({ showrunnerScanning, onClose }: Props) {
+export function CookbookModal({ showrunnerScanning, discoveredRecipeIds = [], onClose }: Props) {
+  const discoveredSchematics = SIGNATURE_CRAFTS.filter(
+    (r) => r.cookbookWorthy && discoveredRecipeIds.includes(r.id),
+  );
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [sharedNotes, setSharedNotes] = useState<(CookbookEntry & { createdMs?: number })[]>([]);
   const [title, setTitle] = useState('');
@@ -289,6 +294,27 @@ export function CookbookModal({ showrunnerScanning, onClose }: Props) {
             </button>
           </div>
         </div>
+
+        {discoveredSchematics.length > 0 && (
+          <div className="panel-box" style={{ marginBottom: 14, background: 'rgba(16, 185, 129, 0.08)', borderColor: 'var(--accent-emerald)' }}>
+            <div className="panel-title" style={{ marginBottom: 8, color: 'var(--accent-emerald)' }}>
+              Discovered 25th-Edition Field Schematics ({discoveredSchematics.length})
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
+              {discoveredSchematics.map((r) => (
+                <div key={r.id} style={{ padding: '8px 10px', borderRadius: 6, background: 'var(--bg-inset)', border: '1px solid var(--line-subtle)' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--accent-amber)' }}>
+                    {r.name} <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--accent-emerald)' }}>[F{r.floor}]</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.67rem', color: 'var(--accent-cyan)', margin: '2px 0' }}>
+                    {r.casing} + {r.payload} + {r.trigger}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{r.description}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {allEntries.map((entry) => (

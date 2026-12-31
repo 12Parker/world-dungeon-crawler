@@ -45,6 +45,9 @@ export class InventorySystem {
       description: '2.2s brief invulnerability & +38% sprint speed. Hotkey [1].',
       potionEffect: 'phase_step',
     });
+    this.addJunkPickup('Salvaged Copper Wire');
+    this.addJunkPickup('Torn Cloth Rag');
+    this.addJunkPickup('Cracked Cinderblock Chunk');
   }
 
   public addItem(entry: InventoryEntry): void {

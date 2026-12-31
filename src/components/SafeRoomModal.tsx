@@ -10,6 +10,8 @@ import {
   SHOP_ITEMS,
 } from '../systems/CraftingAndMerchants';
 import type { GearItem, LootBox } from '../types/game';
+import type { ExperimentOutcome, ExperimentSelection } from '../systems/ExperimentalCrafting';
+import { CraftingWorkbench } from './CraftingWorkbench';
 
 interface Props {
   snap: UIStateSnapshot;
@@ -25,6 +27,7 @@ interface Props {
   onBuyShopItem: (itemId: string) => { ok: boolean; msg: string };
   onCraftAlchemy: (recipeId: string) => { ok: boolean; msg: string };
   onCraftSapper: (recipeId: string) => { ok: boolean; msg: string };
+  onExperiment?: (sel: ExperimentSelection) => ExperimentOutcome;
   onHaggle?: () => void;
   haggleActive?: boolean;
 }
@@ -43,6 +46,7 @@ export function SafeRoomModal({
   onBuyShopItem,
   onCraftAlchemy,
   onCraftSapper,
+  onExperiment,
   onHaggle,
   haggleActive,
 }: Props) {
@@ -413,6 +417,8 @@ export function SafeRoomModal({
               <span>Goblin Blast Powder: <strong style={{ color: 'var(--accent-amber)' }}>{powderCount}</strong></span>
               <span>Hoarded Junk: <strong style={{ color: 'var(--accent-emerald)' }}>{junkCount}</strong></span>
             </div>
+
+            {onExperiment && <CraftingWorkbench snap={snap} onExperiment={onExperiment} />}
 
             <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
               <div className="panel-header">

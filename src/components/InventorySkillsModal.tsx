@@ -4,7 +4,9 @@ import { isWebGL2Available } from '../render3d/SceneManager';
 import { TurntableStage } from '../render3d/TurntableStage';
 import { ALCHEMY_RECIPES, FIELD_BANDAGE_RECIPE, SAPPER_RECIPES } from '../systems/CraftingAndMerchants';
 import { EMPTY_FLASK_ID, GOBLIN_POWDER_ID } from '../systems/InventorySystem';
+import type { ExperimentOutcome, ExperimentSelection } from '../systems/ExperimentalCrafting';
 import type { InventoryCategory, PotionEffect } from '../types/game';
+import { CraftingWorkbench } from './CraftingWorkbench';
 
 interface Props {
   snap: UIStateSnapshot;
@@ -15,6 +17,7 @@ interface Props {
   onCraftBandage: () => { ok: boolean; msg: string };
   onCraftAlchemy: (recipeId: string) => { ok: boolean; msg: string };
   onCraftSapper: (recipeId: string) => { ok: boolean; msg: string };
+  onExperiment?: (sel: ExperimentSelection) => ExperimentOutcome;
 }
 
 const CATEGORY_LABELS: Record<'all' | InventoryCategory, string> = {
@@ -34,6 +37,7 @@ export function InventorySkillsModal({
   onCraftBandage,
   onCraftAlchemy,
   onCraftSapper,
+  onExperiment,
 }: Props) {
   const [tab, setTab] = useState<'inventory' | 'skills' | 'crafting'>(initialTab);
   const [craftNotice, setCraftNotice] = useState<string | null>(null);
@@ -357,6 +361,8 @@ export function InventorySkillsModal({
                 {craftNotice}
               </div>
             )}
+
+            {onExperiment && <CraftingWorkbench snap={snap} onExperiment={onExperiment} />}
 
             <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
               <div className="panel-header"><span className="panel-title">Field First Aid</span></div>

@@ -17,6 +17,11 @@ import {
   SAPPER_RECIPES,
   SHOP_ITEMS,
 } from '../systems/CraftingAndMerchants';
+import {
+  evaluateExperiment,
+  type ExperimentOutcome,
+  type ExperimentSelection,
+} from '../systems/ExperimentalCrafting';
 import { consumeMemorialBoxLocal, loadHeirloomLocal, type CloudSavePayload } from '../systems/CloudSaveService';
 import { InventorySystem } from '../systems/InventorySystem';
 import { SkillTreeSystem } from '../systems/SkillTreeSystem';
@@ -2834,6 +2839,80 @@ export class GameSimulation {
     this.evaluateAI();
     this.onStateSync();
     return { ok: true, msg: `Applied ${FIELD_BANDAGE_RECIPE.name} (+${FIELD_BANDAGE_RECIPE.healAmount} HP)!` };
+  }
+
+  public runExperimentalCraft(sel: ExperimentSelection): ExperimentOutcome {
+    const camp = this.campaign.getSnapshot();
+    const out = evaluateExperiment(sel, {
+      floor: this.floor,
+      liquidPatchApplied: this.stats.liquidPatchApplied,
+      cookbookUnlocked: this.stats.cookbookUnlocked,
+      flasks: this.inventory.getCount(EMPTY_FLASK_ID),
+      powder: this.inventory.getCount(GOBLIN_POWDER_ID),
+      junk: this.inventory.getTotalJunkCount(),
+      gold: this.stats.gold,
+      discoveredRecipes: camp.discoveredRecipes,
+      failedCombos: camp.failedCombos,
+    });
+    if (!out.ok) return out;
+
+    if (out.goldSpent > 0) this.stats.gold = Math.max(0, this.stats.gold - out.goldSpent);
+    if (out.flasksSpent > 0) this.inventory.consumeItem(EMPTY_FLASK_ID, out.flasksSpent);
+    if (out.powderSpent > 0) this.inventory.consumeItem(GOBLIN_POWDER_ID, out.powderSpent);
+    if (out.junkSpent > 0) this.inventory.consumeAnyJunk(out.junkSpent);
+
+    if (out.outcome === 'signature' && out.recipe) {
+      const newlyDiscovered = this.campaign.recordRecipe(out.recipe.id);
+      if (newlyDiscovered) {
+        this.pushChat('WORKBENCH', `NEW SCHEMATIC LOGGED: ${out.recipe.name}!`, true);
+      }
+      if (out.bootlegViolation) {
+        this.campaign.setFlag('f3_patch_v412_stance', 'bootleg_exploiter');
+        this.campaign.addCensorHeat(out.censorHeatDelta);
+        this.showrunnerScanning = true;
+      } else if (out.compliantPatch) {
+        this.campaign.setFlag('f3_patch_v412_stance', 'compliant');
+      }
+      this.grantSkillXp(out.recipe.category === 'stasis_bomb' ? 'explosives_handling' : 'trap_disarming', newlyDiscovered ? 32 : 16);
+      soundEngine.playAchievement();
+    } else if (out.outcome === 'prototype') {
+      this.grantSkillXp('trap_disarming', 14);
+      soundEngine.playStasisSnap();
+    } else {
+      this.campaign.recordFailedCombo(out.comboKey);
+      this.pushChat('SYSTEM_AI', out.msg, false);
+      soundEngine.playAlarm();
+    }
+
+    if (out.stasisBomb) {
+      const skillBon = this.skills.getBonuses();
+      this.stasisVault.unshift({
+        id: `exp-${out.outcome}-${this.idSeq++}`,
+        label: out.stasisBomb.label,
+        fuseRemainingMs: out.stasisBomb.fuseRemainingMs + skillBon.stasisFuseCushionMs,
+        blastRadius: Math.round(out.stasisBomb.blastRadius * skillBon.bombRadiusMult),
+        damage: Math.round(out.stasisBomb.damage * skillBon.bombDamageMult),
+        kind: out.stasisBomb.kind,
+        temperatureC: out.stasisBomb.temperatureC,
+      });
+    }
+    if (out.potionEffect) {
+      this.inventory.addPotion(out.potionEffect, 1);
+    }
+    if (out.healHp) {
+      this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + out.healHp);
+    }
+    if (out.manaBoost) {
+      this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + out.manaBoost);
+    }
+    if (out.viewerBonus > 0) {
+      this.viewers += out.viewerBonus;
+    }
+
+    this.ai.telemetry.craftsCompleted++;
+    this.evaluateAI();
+    this.onStateSync();
+    return out;
   }
 
   public dismissPatchNotice(): void {

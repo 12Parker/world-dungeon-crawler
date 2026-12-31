@@ -11,7 +11,10 @@ import {
 } from '../systems/CraftingAndMerchants';
 import type { GearItem, LootBox } from '../types/game';
 import type { ExperimentOutcome, ExperimentSelection } from '../systems/ExperimentalCrafting';
+import type { SkillCheckRequest } from '../systems/SkillCheckSystem';
+import type { CampaignClue } from '../types/story';
 import { CraftingWorkbench } from './CraftingWorkbench';
+import { BarSeatHotspots, DungeonBarDrawer } from './DungeonBarScene';
 
 interface Props {
   snap: UIStateSnapshot;
@@ -28,6 +31,9 @@ interface Props {
   onCraftAlchemy: (recipeId: string) => { ok: boolean; msg: string };
   onCraftSapper: (recipeId: string) => { ok: boolean; msg: string };
   onExperiment?: (sel: ExperimentSelection) => ExperimentOutcome;
+  onUnlockClue?: (clue: CampaignClue) => { added: boolean; msg: string };
+  onNpcRapportChange?: (npcId: string, delta: number) => void;
+  onTriggerSkillCheck?: (req: SkillCheckRequest) => void;
   onHaggle?: () => void;
   haggleActive?: boolean;
 }
@@ -47,10 +53,14 @@ export function SafeRoomModal({
   onCraftAlchemy,
   onCraftSapper,
   onExperiment,
+  onUnlockClue,
+  onNpcRapportChange,
+  onTriggerSkillCheck,
   onHaggle,
   haggleActive,
 }: Props) {
   const [tab, setTab] = useState<'sanctuary' | 'diner' | 'crafting'>(initialTab);
+  const [selectedNpcId, setSelectedNpcId] = useState<string | null>(null);
   const [lastUnboxed, setLastUnboxed] = useState<GearItem | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -67,7 +77,7 @@ export function SafeRoomModal({
     tab === 'diner'
       ? {
           img: '/assets/scenes/dungeon_bar.jpg',
-          pill: 'BOPCA TAPROOM // BAR & SYNDICATE VENDORS',
+          pill: 'BOPCA TAPROOM // CLICK AN NPC TO CHAT',
           title: 'Diner, Bar & Club Vendors',
           sub: `Floor ${snap.floor} Hangout`,
         }
@@ -91,6 +101,13 @@ export function SafeRoomModal({
         <div className="scene-hero-stage">
           <img src={heroMeta.img} alt={heroMeta.title} className="scene-hero-img" />
           <div className="scene-hero-vignette" />
+          {tab === 'diner' && (
+            <BarSeatHotspots
+              snap={snap}
+              selectedNpcId={selectedNpcId}
+              onSelectNpc={(id) => setSelectedNpcId(id)}
+            />
+          )}
           <div className="scene-hero-top">
             <span className="scene-hero-pill" style={{ color: tab === 'diner' ? 'var(--accent-cyan)' : 'var(--accent-emerald)' }}>
               {heroMeta.pill}
@@ -302,6 +319,17 @@ export function SafeRoomModal({
 
         {tab === 'diner' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {onUnlockClue && onNpcRapportChange && (
+              <DungeonBarDrawer
+                snap={snap}
+                selectedNpcId={selectedNpcId}
+                onSelectNpc={(id) => setSelectedNpcId(id)}
+                onUnlockClue={onUnlockClue}
+                onRapportChange={onNpcRapportChange}
+                onTriggerSkillCheck={onTriggerSkillCheck}
+              />
+            )}
+
             <div className="panel-box" style={{ background: 'var(--bg-inset)' }}>
               <div className="panel-header">
                 <span className="panel-title">Bopca Diner — Floor-Duration Meals</span>

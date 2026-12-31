@@ -437,6 +437,142 @@ async function handleInterviewRequest(req, res) {
   return sendJson(res, 200, fallback);
 }
 
+function buildOfflineNpcReply(body) {
+  const npcName = String(body.npcName || 'Patron').slice(0, 60);
+  const msg = String(body.playerMessage || '').trim().toLowerCase();
+  const rapport = clampInt(body.rapport, -2, 3, 0);
+  const unlocked = new Set(Array.isArray(body.unlockedClueIds) ? body.unlockedClueIds : []);
+  const clues = Array.isArray(body.availableClues) ? body.availableClues : [];
+  const freeClue = clues.find((c) => !unlocked.has(c.id) && !c.requiresCheck && rapport >= (c.requiresRapport || 0));
+  const checkClue = clues.find((c) => !unlocked.has(c.id) && c.requiresCheck);
+  const polite = /thanks|please|drink|meal|broth|smart|great|respect|cheer|nice|donut|help|save/i.test(msg);
+  const rude = /shut up|idiot|stupid|loser|kill you|threat|steal|rob/i.test(msg);
+  const asksIntel = /boss|where|secret|loot|stash|clue|tip|map|plan|how|shortcut|route|generator|pooka|circus|ledger|juicer|hoarder|dozer|krakaren|amalgam|patch/i.test(msg);
+
+  let reply;
+  let mood = 'friendly';
+  let revealClueId = null;
+  let rapportDelta = 0;
+
+  if (rude) {
+    mood = 'wary';
+    rapportDelta = -1;
+    reply = `“Easy there, crawler—pull that tone on me again and I’ll let the Bopca bouncers toss you back out into the corridor.”`;
+  } else if (freeClue && (asksIntel || polite || msg.length >= 6)) {
+    mood = 'friendly';
+    revealClueId = freeClue.id;
+    rapportDelta = polite ? 1 : 0;
+    reply = `“Keep your voice low—${freeClue.summary} I’m pinning it straight to your Minimap so you don’t walk in blind.”`;
+  } else if (checkClue) {
+    mood = polite ? 'amused' : 'wary';
+    rapportDelta = polite ? 1 : 0;
+    reply = `“That’s all the free chatter I’ve got, Carl. If you want what I know about *${checkClue.title}*, buy a round at the diner or press me with a d20 skill check.”`;
+  } else if (polite) {
+    mood = 'impressed';
+    rapportDelta = 1;
+    reply = `“${npcName} raises a mug with a grin. ‘Good luck out there—and keep Donut out of the tip jar.’”`;
+  } else {
+    mood = 'friendly';
+    reply = `“${npcName} taps the scarred bar top. ‘You already logged everything I spotted on this floor. Check the gold [?] pins on your Minimap!’”`;
+  }
+
+  return {
+    reply,
+    mood,
+    suggestedTopics: freeClue
+      ? [`Ask about ${freeClue.title}`, 'Ask about boss weak spots', 'Order a drink / compliment them']
+      : checkClue
+      ? ['Ask for the guarded rumor', 'Ask about crafting scrap', 'Swap survival stories']
+      : ['Toast to surviving Floor ' + (Number(body.floor) || 1), 'Check on rescued friends', 'Ask about the next stairwell'],
+    revealClueId,
+    rapportDelta,
+    mode: 'offline_scripted',
+  };
+}
+
+function normalizeNpcResponse(raw, fallback, eligibleFreeIds) {
+  if (!raw || typeof raw !== 'object' || typeof raw.reply !== 'string') return fallback;
+  const moods = ['friendly', 'wary', 'amused', 'impressed', 'grim'];
+  const reveal = typeof raw.revealClueId === 'string' && eligibleFreeIds.has(raw.revealClueId) ? raw.revealClueId : fallback.revealClueId;
+  return {
+    reply: String(raw.reply).slice(0, 600),
+    mood: moods.includes(raw.mood) ? raw.mood : fallback.mood,
+    suggestedTopics:
+      Array.isArray(raw.suggestedTopics) && raw.suggestedTopics.length >= 2
+        ? raw.suggestedTopics.slice(0, 3).map((s) => String(s).slice(0, 90))
+        : fallback.suggestedTopics,
+    revealClueId: reveal,
+    rapportDelta: clampInt(raw.rapportDelta, -1, 1, fallback.rapportDelta),
+    mode: 'gemini',
+  };
+}
+
+async function handleNpcRequest(req, res) {
+  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  if (!checkRateLimit(ip)) {
+    return sendJson(res, 429, { error: 'Too many requests' });
+  }
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return sendJson(res, 400, { error: err.message || 'Bad request' });
+  }
+
+  const playerMessage = String(body.playerMessage || '').trim().slice(0, 280);
+  if (!playerMessage) {
+    return sendJson(res, 400, { error: 'playerMessage is required' });
+  }
+
+  const floor = [1, 2, 3, 4].includes(Number(body.floor)) ? Number(body.floor) : 1;
+  const rapport = clampInt(body.rapport, -2, 3, 0);
+  const availableClues = Array.isArray(body.availableClues) ? body.availableClues.slice(0, 4) : [];
+  const unlockedClueIds = Array.isArray(body.unlockedClueIds) ? body.unlockedClueIds.map(String) : [];
+  const eligibleFreeIds = new Set(
+    availableClues
+      .filter((c) => c && !unlockedClueIds.includes(c.id) && !c.requiresCheck && rapport >= (Number(c.requiresRapport) || 0))
+      .map((c) => String(c.id)),
+  );
+
+  const sanitized = {
+    floor,
+    npcId: String(body.npcId || 'npc').slice(0, 50),
+    npcName: String(body.npcName || 'Bar Patron').slice(0, 60),
+    npcRole: String(body.npcRole || 'Safe Room Patron').slice(0, 80),
+    playerMessage,
+    rapport,
+    campaignFlags: body.campaignFlags && typeof body.campaignFlags === 'object' ? body.campaignFlags : {},
+    unlockedClueIds,
+    availableClues,
+    history: Array.isArray(body.history) ? body.history.slice(-6) : [],
+  };
+
+  const fallback = buildOfflineNpcReply(sanitized);
+
+  if (process.env.GEMINI_API_KEY) {
+    const systemPrompt = [
+      `You are ${sanitized.npcName} (${sanitized.npcRole}) sitting in a Floor ${floor} Safe Room Taproom in a Dungeon Crawler Carl-inspired RPG.`,
+      'STRICT SPOILER BOUNDARY: ONLY reference Floors 1-4 (Books 1-3). NEVER mention Floor 5+.',
+      `ONLY reveal clues whose ID is in eligibleFreeClueIds: ${JSON.stringify(Array.from(eligibleFreeIds))}. Never give away check-gated clues for free.`,
+      'Return ONLY valid JSON: { reply (2-3 sentences, gritty & witty), mood ("friendly"|"wary"|"amused"|"impressed"|"grim"), suggestedTopics (3 concise strings), revealClueId (eligible id or null), rapportDelta (-1|0|1) }.',
+    ].join('\n');
+    const userPrompt = JSON.stringify({
+      playerSays: sanitized.playerMessage,
+      rapport: sanitized.rapport,
+      campaignFlags: sanitized.campaignFlags,
+      availableClues: sanitized.availableClues,
+      unlockedClueIds: sanitized.unlockedClueIds,
+      recentHistory: sanitized.history,
+    });
+    const aiRaw = await callGeminiJson({ systemPrompt, userPrompt, maxOutputTokens: 380 });
+    if (aiRaw) {
+      return sendJson(res, 200, normalizeNpcResponse(aiRaw, fallback, eligibleFreeIds));
+    }
+  }
+
+  return sendJson(res, 200, fallback);
+}
+
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
   if (reqUrl.pathname === '/healthz') {
@@ -445,6 +581,10 @@ const server = http.createServer(async (req, res) => {
 
   if (reqUrl.pathname === '/api/dialogue/interview' && req.method === 'POST') {
     return handleInterviewRequest(req, res);
+  }
+
+  if (reqUrl.pathname === '/api/dialogue/npc' && req.method === 'POST') {
+    return handleNpcRequest(req, res);
   }
 
   const safePath = path.normalize(decodeURIComponent(reqUrl.pathname)).replace(/^(\.\.[/\\])+/, '');

@@ -3,6 +3,7 @@ import { soundEngine } from '../audio/SoundEngine';
 import { drawCarl, drawElle, drawEnemy, drawKatia, drawMongo } from '../graphics/CharacterRig';
 import { LightingEngine, type PointLight } from '../graphics/LightingEngine';
 import { TileRenderer } from '../graphics/TileRenderer';
+import { getBarNpcsForFloor } from '../story/BarNpcData';
 import { CampaignStateStore } from '../story/CampaignStateStore';
 import { FLOOR_CIRCUS_QUEST_STEPS, IRON_TANGLE_DEDUCTION_OPTIONS, SURVIVOR_ROSTER } from '../story/QuestsAndNPCs';
 import { FLOOR_INTRO_DIALOGUES, FLOOR_OBJECTIVES } from '../story/StorylineData';
@@ -2714,10 +2715,20 @@ export class GameSimulation {
     }
     this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + 25);
     this.ai.telemetry.mealsEaten++;
+    for (const npc of getBarNpcsForFloor(this.floor)) {
+      if (!npc.requiresRescued || this.rescuedSurvivors.has(npc.requiresRescued)) {
+        this.campaign.adjustRapport(npc.id, 1);
+      }
+    }
     soundEngine.playAchievement();
     this.evaluateAI();
     this.onStateSync();
-    return { ok: true, msg: `Ate ${meal.name}! Buff active for Floor ${this.floor}.` };
+    return { ok: true, msg: `Ate ${meal.name}! Buff active for Floor ${this.floor} & Bar rapport +1!` };
+  }
+
+  public adjustNpcRapport(npcId: string, delta: number): void {
+    this.campaign.adjustRapport(npcId, delta);
+    this.onStateSync();
   }
 
   public buyShopItem(itemId: string): { ok: boolean; msg: string } {

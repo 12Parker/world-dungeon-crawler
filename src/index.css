@@ -948,4 +948,71 @@ button {
   border-color: var(--accent-amber);
 }
 
+/* Interactive Dungeon Bar Seat Hotspots */
+.bar-hotspot-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.bar-hotspot-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(9, 13, 22, 0.86);
+  border: 1.5px solid rgba(217, 164, 65, 0.65);
+  border-radius: 999px;
+  padding: 4px 10px 4px 5px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+  white-space: nowrap;
+}
+
+.bar-hotspot-btn:hover:not(:disabled),
+.bar-hotspot-btn.active {
+  transform: translate(-50%, -54%) scale(1.04);
+  border-color: var(--accent-cyan);
+  background: rgba(14, 116, 144, 0.42);
+}
+
+.bar-hotspot-btn.locked {
+  opacity: 0.55;
+  border-color: rgba(148, 163, 184, 0.35);
+  cursor: not-allowed;
+}
+
+.bar-hotspot-dot {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-amber);
+  color: #090d14;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.bar-hotspot-btn.locked .bar-hotspot-dot {
+  background: rgba(51, 65, 85, 0.9);
+  color: var(--text-muted);
+}
+
+.bar-hotspot-label {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
 

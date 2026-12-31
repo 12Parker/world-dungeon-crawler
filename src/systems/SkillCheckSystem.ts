@@ -76,3 +76,60 @@ export function buildHaggleCheck(
 ): SkillCheckRequest {
   return buildPersuasionCheck(snap, 'Haggle with Safe Room Merchant (25% Discount)', 12, onResolve);
 }
+
+export function buildBarNpcCheck(
+  snap: UIStateSnapshot,
+  npcId: string,
+  npcName: string,
+  ability: 'CHA' | 'INT' | 'DEX',
+  dc: number,
+  title: string,
+  onResolve: (result: SkillCheckResult) => void,
+): SkillCheckRequest {
+  const rapport = snap.campaign.npcRapport[npcId] ?? 0;
+  const mods: ModifierChip[] = [];
+  let abilityLabel = 'CHARISMA (PERSUASION)';
+
+  if (ability === 'CHA') {
+    const crowdSkill = snap.skills.find((s) => s.id === 'crowd_work')?.level ?? 1;
+    mods.push(
+      { label: 'CHA', value: abilityMod(snap.stats.cha), color: '#38bdf8' },
+      { label: 'Crowd Work', value: Math.floor(crowdSkill / 3) + 1, color: '#facc15' },
+    );
+    if (snap.aiDirector.scores.royalStarPower >= 35) {
+      mods.push({ label: 'Princess Posse', value: 2, color: '#f472b6' });
+    }
+  } else if (ability === 'INT') {
+    const trapSkill = snap.skills.find((s) => s.id === 'trap_disarming')?.level ?? 1;
+    abilityLabel = 'INTELLIGENCE (INVESTIGATION)';
+    mods.push(
+      { label: 'INT', value: abilityMod(snap.stats.int), color: '#38bdf8' },
+      { label: 'Trap Disarm', value: Math.floor(trapSkill / 2) + 1, color: '#22d3ee' },
+    );
+  } else {
+    const trapSkill = snap.skills.find((s) => s.id === 'trap_disarming')?.level ?? 1;
+    abilityLabel = 'DEXTERITY (SLEIGHT OF HAND)';
+    mods.push(
+      { label: 'DEX', value: abilityMod(snap.stats.dex), color: '#38bdf8' },
+      { label: 'Quick Hands', value: Math.floor(trapSkill / 3) + 1, color: '#34d399' },
+    );
+  }
+
+  if (rapport !== 0) {
+    mods.push({
+      label: `Rapport (${npcName.split(' ')[0]})`,
+      value: rapport,
+      color: rapport > 0 ? '#34d399' : '#f87171',
+    });
+  }
+
+  return {
+    id: `bar-chk-${Date.now()}`,
+    title,
+    abilityLabel,
+    dc,
+    modifiers: mods,
+    onResolve,
+  };
+}
+

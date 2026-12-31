@@ -1182,6 +1182,9 @@ export default function App() {
           onCraftAlchemy={(id) => sim.craftAlchemy(id)}
           onCraftSapper={(id) => sim.craftSapper(id)}
           onExperiment={(sel) => sim.runExperimentalCraft(sel)}
+          onUnlockClue={(clue) => sim.unlockCampaignClue(clue)}
+          onNpcRapportChange={(npcId, delta) => sim.adjustNpcRapport(npcId, delta)}
+          onTriggerSkillCheck={(req) => setActiveCheck(req)}
           haggleActive={haggleWon}
           onHaggle={() =>
             setActiveCheck(

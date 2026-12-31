@@ -71,6 +71,7 @@ export interface RoomNodeSummary {
   cleared: boolean;
   isCurrent: boolean;
   doors: Partial<Record<DoorDirection, string>>;
+  pinnedClue?: string;
 }
 
 export interface PlayerTelemetry {

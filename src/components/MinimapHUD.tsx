@@ -72,6 +72,7 @@ export function MinimapHUD({ rooms, currentRoomTitle, compact = false }: Props) 
                 : '#334155';
               return (
                 <g key={r.id}>
+                  <title>{r.pinnedClue ? `${r.title} — Clue: ${r.pinnedClue}` : r.title}</title>
                   <rect
                     x={cx - 14}
                     y={cy - 12}
@@ -79,21 +80,29 @@ export function MinimapHUD({ rooms, currentRoomTitle, compact = false }: Props) 
                     height={24}
                     rx={5}
                     fill={fill}
-                    stroke={r.isCurrent ? '#ffffff' : '#64748b'}
-                    strokeWidth={r.isCurrent ? 2 : 1}
-                    strokeDasharray={r.visited ? undefined : '3 2'}
+                    stroke={r.isCurrent ? '#ffffff' : r.pinnedClue ? '#fbbf24' : '#64748b'}
+                    strokeWidth={r.isCurrent || r.pinnedClue ? 2.2 : 1}
+                    strokeDasharray={r.visited || r.pinnedClue ? undefined : '3 2'}
                   />
                   <text
                     x={cx}
                     y={cy + 4}
                     textAnchor="middle"
-                    fill={r.isCurrent ? '#090d14' : '#f8fafc'}
+                    fill={r.isCurrent ? '#090d14' : r.pinnedClue && !r.visited ? '#fbbf24' : '#f8fafc'}
                     fontSize="11"
                     fontFamily="monospace"
                     fontWeight="bold"
                   >
                     {badgeFor(r)}
                   </text>
+                  {r.pinnedClue && r.visited && (
+                    <g>
+                      <circle cx={cx + 12} cy={cy - 10} r={5.5} fill="#fbbf24" stroke="#090d14" strokeWidth={1} />
+                      <text x={cx + 12} y={cy - 7} textAnchor="middle" fill="#090d14" fontSize="8" fontFamily="monospace" fontWeight="bold">
+                        ?
+                      </text>
+                    </g>
+                  )}
                 </g>
               );
             })}
@@ -139,10 +148,37 @@ export function MinimapHUD({ rooms, currentRoomTitle, compact = false }: Props) 
           const fill = r.isCurrent ? 'hsl(38, 94%, 56%)' : !r.visited ? 'hsl(216, 20%, 14%)' : r.kind === 'safe_hub' ? 'hsl(154, 70%, 35%)' : r.kind === 'boss_stairs' ? 'hsl(4, 80%, 48%)' : 'hsl(215, 18%, 24%)';
           return (
             <g key={r.id}>
-              <rect x={cx - 18} y={cy - 14} width={36} height={28} rx={6} fill={fill} stroke={r.isCurrent ? '#fff' : 'hsl(215, 16%, 36%)'} strokeWidth={r.isCurrent ? 2 : 1.2} strokeDasharray={r.visited ? undefined : '3 2'} />
-              <text x={cx} y={cy + 4} textAnchor="middle" fill={r.isCurrent ? '#090d14' : '#f8fafc'} fontSize="12" fontFamily="monospace" fontWeight="bold">
+              <title>{r.pinnedClue ? `${r.title} — Clue: ${r.pinnedClue}` : r.title}</title>
+              <rect
+                x={cx - 18}
+                y={cy - 14}
+                width={36}
+                height={28}
+                rx={6}
+                fill={fill}
+                stroke={r.isCurrent ? '#fff' : r.pinnedClue ? '#fbbf24' : 'hsl(215, 16%, 36%)'}
+                strokeWidth={r.isCurrent || r.pinnedClue ? 2.2 : 1.2}
+                strokeDasharray={r.visited || r.pinnedClue ? undefined : '3 2'}
+              />
+              <text
+                x={cx}
+                y={cy + 4}
+                textAnchor="middle"
+                fill={r.isCurrent ? '#090d14' : r.pinnedClue && !r.visited ? '#fbbf24' : '#f8fafc'}
+                fontSize="12"
+                fontFamily="monospace"
+                fontWeight="bold"
+              >
                 {badgeFor(r)}
               </text>
+              {r.pinnedClue && r.visited && (
+                <g>
+                  <circle cx={cx + 15} cy={cy - 11} r={6} fill="#fbbf24" stroke="#090d14" strokeWidth={1} />
+                  <text x={cx + 15} y={cy - 7.5} textAnchor="middle" fill="#090d14" fontSize="8.5" fontFamily="monospace" fontWeight="bold">
+                    ?
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}

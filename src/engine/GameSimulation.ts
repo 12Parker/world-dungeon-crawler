@@ -3,8 +3,10 @@ import { soundEngine } from '../audio/SoundEngine';
 import { drawCarl, drawElle, drawEnemy, drawKatia, drawMongo } from '../graphics/CharacterRig';
 import { LightingEngine, type PointLight } from '../graphics/LightingEngine';
 import { TileRenderer } from '../graphics/TileRenderer';
+import { CampaignStateStore } from '../story/CampaignStateStore';
 import { FLOOR_CIRCUS_QUEST_STEPS, IRON_TANGLE_DEDUCTION_OPTIONS, SURVIVOR_ROSTER } from '../story/QuestsAndNPCs';
 import { FLOOR_INTRO_DIALOGUES, FLOOR_OBJECTIVES } from '../story/StorylineData';
+import type { CampaignClue, CampaignStateSnapshot } from '../types/story';
 import {
   ALCHEMY_RECIPES,
   BOPCA_MEALS,
@@ -208,12 +210,14 @@ export interface UIStateSnapshot {
   generatorsDestroyed: number;
   generatorsTotal: number;
   floorHighlight: FloorHighlightReel | null;
+  campaign: CampaignStateSnapshot;
 }
 
 export class GameSimulation {
   public ai = new SystemAIDirector();
   public skills = new SkillTreeSystem();
   public inventory = new InventorySystem();
+  public campaign = new CampaignStateStore();
   public corporatePatchNotice: string | null = null;
   public rescuedSurvivors = new Set<SurvivorId>();
   public assistCooldown = 0;
@@ -334,6 +338,7 @@ export class GameSimulation {
       this.ai.reset();
       this.skills.reset();
       this.inventory.reset();
+      this.campaign.reset();
       this.corporatePatchNotice = null;
       this.rescuedSurvivors.clear();
       this.assistCooldown = 0;
@@ -1194,8 +1199,15 @@ export class GameSimulation {
     }
     if (item.isBoots) {
       this.stats.bootsEquipped = !this.stats.bootsEquipped;
+      this.campaign.setFlag('f1_footwear_stance', this.stats.bootsEquipped ? 'boots' : 'barefoot');
     }
     this.evaluateAI();
+    this.onStateSync();
+  }
+
+  public toggleConductorHat(): void {
+    this.stats.conductorHatEquipped = !this.stats.conductorHatEquipped;
+    this.campaign.setFlag('f4_conductor_hat', this.stats.conductorHatEquipped);
     this.onStateSync();
   }
 
@@ -1229,6 +1241,9 @@ export class GameSimulation {
       this.stats.cookbookUnlocked = true;
       this.lootBoxes.unshift(this.ai.mintAdaptiveBox('Silver', 'Silver Earth Class Bonus', 'STASIS_SABOTEUR'));
     }
+    this.campaign.setFlag('f3_transfig_build', `${raceName} / ${className}`);
+    this.campaign.setFlag('f3_club_allegiance', tattoo);
+    this.campaign.setFlag('f3_cookbook_25th_unlocked', this.stats.cookbookUnlocked);
     this.skills.syncRaceCap(raceName);
     if (raceName === 'Doppelgänger Mass-Shifter') {
       this.stats.maxHp += 35;
@@ -1689,6 +1704,7 @@ export class GameSimulation {
         soundEngine.playStasisSnap();
         if (roomClue.kind === 'circus') {
           this.circusCluesFound++;
+          this.campaign.setFlag('f3_circus_sabotage_tier', Math.min(3, this.circusCluesFound));
           const note = FLOOR_CIRCUS_QUEST_STEPS[Math.min(FLOOR_CIRCUS_QUEST_STEPS.length - 1, this.circusCluesFound - 1)];
           this.pushChat('CIRCUS_QUEST', note, true);
         } else if (roomClue.kind === 'transit') {
@@ -1759,6 +1775,7 @@ export class GameSimulation {
           if (e.isRageElemental && Math.hypot(e.x - st.x, e.y - st.y) <= st.radius + e.radius) {
             this.enemies = this.enemies.filter((x) => x.id !== e.id);
             this.ai.telemetry.rageElementalsDissolved++;
+            this.campaign.setFlag('f2_rage_elemental_dissolved', true);
             soundEngine.playExplosion(true);
             this.blastRings.push({ x: st.x, y: st.y, maxR: 130, life: 1, color: '#fbbf24' });
             this.floatingTexts.push({
@@ -2493,8 +2510,10 @@ export class GameSimulation {
   }
 
   public getRoomSummaries(): RoomNodeSummary[] {
+    const pinned = this.campaign.getPinnedRoomClues();
     return this.graph.rooms.map((bp) => {
       const rt = this.rooms.get(bp.id)!;
+      const clue = pinned.get(bp.id);
       return {
         id: bp.id,
         gx: bp.gx,
@@ -2502,10 +2521,11 @@ export class GameSimulation {
         title: bp.title,
         kind: bp.kind,
         visited: rt.visited,
-        scouted: rt.scouted,
+        scouted: rt.scouted || Boolean(clue),
         cleared: rt.enemies.length === 0,
         isCurrent: bp.id === this.currentRoomId,
         doors: bp.doors,
+        pinnedClue: clue?.title,
       };
     });
   }
@@ -2805,6 +2825,7 @@ export class GameSimulation {
       this.stats.gold += 55;
       this.viewers += 180000;
       const prog = this.getGeneratorProgress();
+      this.campaign.setFlag('f4_generators_state', prog.destroyed >= prog.total ? 'both_destroyed' : 'partial');
       this.pushChat(
         'MORDECAI',
         prog.destroyed >= prog.total
@@ -2821,6 +2842,10 @@ export class GameSimulation {
     const lore = SURVIVOR_ROSTER[id];
     this.currentRoom.survivorRescued = true;
     this.rescuedSurvivors.add(id);
+    if (id === 'imani' || id === 'elle_f1') this.campaign.setFlag('f1_meadow_lark_rescued', true);
+    if (id === 'brandon_chris') this.campaign.setFlag('f2_brandon_chris_rescued', true);
+    if (id === 'guild_mentor') this.campaign.setFlag('f3_vex_rescued', true);
+    if (id === 'abyss_crawlers') this.campaign.setFlag('f4_abyss_crawlers', true);
     this.stats.gold += lore.goldBonus;
     this.viewers += 165000;
     this.grantSkillXp('crowd_work', 24);
@@ -2835,6 +2860,36 @@ export class GameSimulation {
       text: lore.rescueLine,
     });
     this.onStateSync();
+  }
+
+  public unlockCampaignClue(clue: CampaignClue): { added: boolean; msg: string } {
+    const added = this.campaign.addClue(clue);
+    if (!added) {
+      return { added: false, msg: `Already logged: ${clue.title}` };
+    }
+    if (clue.transitClue && !this.cluesCollected.some((c) => c.id === clue.id)) {
+      this.cluesCollected.push({
+        id: clue.id,
+        kind: 'transit',
+        label: clue.title,
+        text: clue.summary,
+        x: 0,
+        y: 0,
+      });
+    }
+    this.stats.gold += 15;
+    this.viewers += 45000;
+    soundEngine.playAchievement();
+    this.pushChat(
+      'CLUE_BOARD',
+      `PINNED: ${clue.title}${clue.pinRoomId ? ' — marked on Minimap [?]' : ''}${clue.transitClue ? ' & Transit Board [M]' : ''}!`,
+      true,
+    );
+    this.onStateSync();
+    return {
+      added: true,
+      msg: `Clue pinned: ${clue.title} (+15g, +45k viewers)${clue.pinRoomId ? ' — look for gold [?] on your Minimap!' : ''}`,
+    };
   }
 
   public triggerAllyAssist(): void {
@@ -2863,6 +2918,7 @@ export class GameSimulation {
     if (!opt.isCorrect) return { ok: false, msg: opt.feedback };
     if (!this.deductionSolved) {
       this.deductionSolved = true;
+      this.campaign.setFlag('f4_pooka_route', true);
       this.stats.gold += 65;
       this.viewers += 250000;
       this.grantSkillXp('crowd_work', 28);
@@ -2898,6 +2954,7 @@ export class GameSimulation {
       rescuedSurvivors: Array.from(this.rescuedSurvivors),
       equippedGear: this.equippedGear.slice(0, 12),
       heirloomUnlocked: this.stats.cookbookUnlocked || loadHeirloomLocal().cookbookInherited,
+      campaignState: this.campaign.getSnapshot(),
     };
   }
 
@@ -2920,6 +2977,7 @@ export class GameSimulation {
     this.skills.syncRaceCap(this.stats.selectedRace);
     this.equippedGear = Array.isArray(payload.equippedGear) ? payload.equippedGear : [];
     this.rescuedSurvivors = new Set(Array.isArray(payload.rescuedSurvivors) ? payload.rescuedSurvivors : []);
+    this.campaign.hydrate(payload.campaignState);
     this.floor3NeedsSelection = this.floor === 3 && !this.stats.selectedClass;
     this.pushChat('CLOUD_SAVE', `Restored save: Floor ${this.floor} • Lvl ${this.stats.level} • ${this.stats.gold}g`, true);
     this.onStateSync();
@@ -3002,6 +3060,7 @@ export class GameSimulation {
       generatorsDestroyed: this.getGeneratorProgress().destroyed,
       generatorsTotal: this.getGeneratorProgress().total,
       floorHighlight: this.floorHighlight,
+      campaign: this.campaign.getSnapshot(),
     };
   }
 

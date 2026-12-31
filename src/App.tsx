@@ -394,7 +394,13 @@ export default function App() {
   useEffect(() => {
     if (!started) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
       const sim = simRef.current!;
 
       if (e.code === 'Escape') {
@@ -1170,10 +1176,7 @@ export default function App() {
           onToggleEquip={(item) => sim.equipItem(item)}
           onAllocateStat={(st) => sim.allocateStat(st)}
           onUpgradeSpace={() => sim.upgradePersonalSpace()}
-          onToggleConductorHat={() => {
-            sim.stats.conductorHatEquipped = !sim.stats.conductorHatEquipped;
-            setSnap(sim.getSnapshot());
-          }}
+          onToggleConductorHat={() => sim.toggleConductorHat()}
           onBuyMeal={(id) => sim.buyMeal(id)}
           onBuyShopItem={(id) => sim.buyShopItem(id)}
           onCraftAlchemy={(id) => sim.craftAlchemy(id)}

@@ -1,6 +1,7 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { FloorNumber, GearItem, SurvivorId } from '../types/game';
+import type { CampaignStateSnapshot } from '../types/story';
 
 export interface CloudSavePayload {
   floor: FloorNumber;
@@ -21,6 +22,7 @@ export interface CloudSavePayload {
   rescuedSurvivors: SurvivorId[];
   equippedGear: GearItem[];
   heirloomUnlocked: boolean;
+  campaignState?: CampaignStateSnapshot;
 }
 
 const HEIRLOOM_STORAGE_KEY = 'wd_earth_heirloom_v1';

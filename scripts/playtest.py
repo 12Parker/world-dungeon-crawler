@@ -275,18 +275,50 @@ def main() -> int:
             record_shot(page, "16_scene_saferoom.png", "2D Scene: Safe Room")
 
             page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.triggerAction('openBar'); }")
-            page.wait_for_timeout(500)
-            record_shot(page, "17_scene_bar.png", "2D Scene: Dungeon Bar")
+            page.wait_for_selector('[data-bar-npc="squeaks_f1"]', timeout=10000)
+            page.click('[data-bar-npc="squeaks_f1"]')
+            page.fill('#input-bar-chat', 'Heard anything about powder crates?')
+            page.click('#btn-send-bar-chat')
+            page.wait_for_selector('#bar-clue-notice', timeout=10000)
+            clue_txt = page.inner_text('#bar-clue-notice')
+            assert 'Goblin Powder Cache' in clue_txt, f"FAIL: Expected clue unlock from Squeaks, got: {clue_txt}"
+            print(f"  [BAR]  PASS — {clue_txt.strip()}", flush=True)
+            record_shot(page, "17_scene_bar.png", "2D Scene: Dungeon Bar (AI Clue)")
 
             page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.triggerAction('openCrafting'); }")
-            page.wait_for_timeout(500)
-            record_shot(page, "18_scene_crafting.png", "2D Scene: Crafting Bench")
+            page.wait_for_selector('#wb-select-casing', timeout=10000)
+            page.select_option('#wb-select-casing', 'cinderblock_shard')
+            page.select_option('#wb-select-payload', 'goblin_powder')
+            page.select_option('#wb-select-trigger', 'tape_strip')
+            page.click('#btn-test-combine')
+            page.wait_for_selector('#wb-outcome-banner', timeout=10000)
+            wb_txt = page.inner_text('#wb-outcome-banner')
+            assert 'Cinderblock Claymore' in wb_txt, f"FAIL: Expected Cinderblock Claymore discovery, got: {wb_txt}"
+            print(f"  [CRAFT] PASS — {wb_txt.splitlines()[0].strip()}", flush=True)
+            record_shot(page, "18_scene_crafting.png", "2D Scene: Crafting (Discovery)")
 
             page.evaluate("() => { window.__PLAYTEST__.triggerAction('closeModals'); window.__PLAYTEST__.triggerAction('openOdette'); }")
-            page.wait_for_timeout(500)
-            record_shot(page, "19_scene_odette.png", "2D Scene: Odette Stage")
+            page.wait_for_selector('#btn-goto-green-room', timeout=10000)
+            page.click('#btn-goto-green-room')
+            page.wait_for_selector('#input-interview-chat', timeout=10000)
+            page.fill('#input-interview-chat', 'It is a show about nothing, no soup for you!')
+            page.click('#btn-send-interview')
+            page.wait_for_function(
+                "() => (document.querySelector('#interview-chat-log')?.innerText || '').toLowerCase().includes('no soup')",
+                timeout=10000,
+            )
+            page.click('#btn-step-on-air')
+            page.wait_for_selector('#input-interview-chat', timeout=10000)
+            page.fill('#input-interview-chat', 'We are not your circus animals and we will not break!')
+            page.click('#btn-send-interview')
+            page.wait_for_function(
+                "() => (document.querySelector('#interview-chat-log')?.innerText || '').includes('ODETTE •')",
+                timeout=10000,
+            )
+            print("  [TALK] PASS — Zev Seinfeld cipher decoded -> Odette On-Air reply received", flush=True)
+            record_shot(page, "19_scene_odette.png", "2D Scene: Odette (AI Chat)")
 
-            # 19b: Verify Green Room scene asset + all 5 /assets/scenes/*.jpg return HTTP 200
+            # 19b: Verify all 5 /assets/scenes/*.jpg + both /api/dialogue/* POST endpoints return HTTP 200
             scene_checks = page.evaluate("""async () => {
                 const names = ['safe_room.jpg', 'dungeon_bar.jpg', 'crafting_bench.jpg', 'odette_stage.jpg', 'green_room_zev.jpg'];
                 const out = {};
@@ -300,6 +332,29 @@ def main() -> int:
                 if sstatus != 200:
                     http_errors.append({"url": f"/assets/scenes/{sname}", "status": sstatus})
             print(f"  [SCENES] HTTP statuses: {scene_checks}", flush=True)
+
+            api_checks = page.evaluate("""async () => {
+                const r1 = await fetch('/api/dialogue/interview', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ floor: 2, stage: 'on_air', beatIndex: 0, playerMessage: 'Hi Odette!' }),
+                });
+                const r2 = await fetch('/api/dialogue/npc', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ floor: 1, npcId: 'squeaks_f1', npcName: 'Squeaks', npcRole: 'Barkeep', playerMessage: 'Any rumors?' }),
+                });
+                const j1 = await r1.json().catch(() => null);
+                const j2 = await r2.json().catch(() => null);
+                return {
+                    interview: { status: r1.status, hasReply: Boolean(j1 && j1.reply) },
+                    npc: { status: r2.status, hasReply: Boolean(j2 && j2.reply) },
+                };
+            }""")
+            for k, v in api_checks.items():
+                if v["status"] != 200 or not v["hasReply"]:
+                    http_errors.append({"url": f"/api/dialogue/{k}", "status": v["status"], "hasReply": v["hasReply"]})
+            print(f"  [APIS] Dialogue checks: {api_checks}", flush=True)
 
             final_tel = page.evaluate("() => window.__PLAYTEST__?.getTelemetry()")
             browser.close()

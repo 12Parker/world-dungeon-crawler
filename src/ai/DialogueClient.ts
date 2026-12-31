@@ -30,7 +30,7 @@ export interface InterviewTurnResponse {
   favoriteDelta: number;
   affinityShift: 'anarchist' | 'royal' | 'foot' | null;
   unlockedFlag: string | null;
-  mode: 'gemini' | 'offline_scripted';
+  mode: 'gemini' | 'ollama' | 'offline_scripted';
 }
 
 export interface NpcAvailableClueRef {
@@ -60,7 +60,7 @@ export interface NpcChatResponse {
   suggestedTopics: string[];
   revealClueId: string | null;
   rapportDelta: number;
-  mode: 'gemini' | 'offline_scripted';
+  mode: 'gemini' | 'ollama' | 'offline_scripted';
 }
 
 export async function sendInterviewTurn(req: InterviewTurnRequest): Promise<InterviewTurnResponse> {

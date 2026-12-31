@@ -115,6 +115,46 @@ async function callGeminiJson({ systemPrompt, userPrompt, temperature = 0.85, ma
   }
 }
 
+async function callOllamaJson({ systemPrompt, userPrompt, temperature = 0.85 }) {
+  const model = process.env.OLLAMA_MODEL;
+  if (!model) return null;
+
+  const host = (process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/$/, '');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const resp = await fetch(`${host}/api/chat`, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: 'json',
+        think: false,
+        options: { temperature },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+    if (!resp.ok) return null;
+    const payload = await resp.json();
+    const rawContent = payload?.message?.content;
+    if (!rawContent || typeof rawContent !== 'string') return null;
+    const cleaned = rawContent
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const INTERVIEW_BEATS = {
   2: [
     'Opening hook about entering barefoot in heart-patterned boxers and a cat carrier.',
@@ -353,7 +393,7 @@ function buildOfflineInterviewReply(body) {
   };
 }
 
-function normalizeInterviewResponse(raw, fallback) {
+function normalizeInterviewResponse(raw, fallback, mode = 'gemini') {
   if (!raw || typeof raw !== 'object' || typeof raw.reply !== 'string') return fallback;
   const moods = ['amused', 'shocked', 'sympathetic', 'panicked_censor', 'on_script'];
   const affinities = ['anarchist', 'royal', 'foot'];
@@ -370,7 +410,7 @@ function normalizeInterviewResponse(raw, fallback) {
     favoriteDelta: clampInt(raw.favoriteDelta, 0, 45000, fallback.favoriteDelta),
     affinityShift: affinities.includes(raw.affinityShift) ? raw.affinityShift : fallback.affinityShift,
     unlockedFlag: typeof raw.unlockedFlag === 'string' ? raw.unlockedFlag.slice(0, 60) : fallback.unlockedFlag,
-    mode: 'gemini',
+    mode,
   };
 }
 
@@ -406,7 +446,7 @@ async function handleInterviewRequest(req, res) {
 
   const fallback = buildOfflineInterviewReply(sanitized);
 
-  if (process.env.GEMINI_API_KEY) {
+  if (process.env.GEMINI_API_KEY || process.env.OLLAMA_MODEL) {
     const beats = INTERVIEW_BEATS[floor];
     const cfg = SITCOM_CONFIG[floor];
     const systemPrompt = [
@@ -428,9 +468,17 @@ async function handleInterviewRequest(req, res) {
       playerSays: playerMessage,
     });
 
-    const aiRaw = await callGeminiJson({ systemPrompt, userPrompt });
-    if (aiRaw) {
-      return sendJson(res, 200, normalizeInterviewResponse(aiRaw, fallback));
+    if (process.env.GEMINI_API_KEY) {
+      const aiRaw = await callGeminiJson({ systemPrompt, userPrompt });
+      if (aiRaw) {
+        return sendJson(res, 200, normalizeInterviewResponse(aiRaw, fallback, 'gemini'));
+      }
+    }
+    if (process.env.OLLAMA_MODEL) {
+      const localRaw = await callOllamaJson({ systemPrompt, userPrompt });
+      if (localRaw) {
+        return sendJson(res, 200, normalizeInterviewResponse(localRaw, fallback, 'ollama'));
+      }
     }
   }
 
@@ -490,7 +538,7 @@ function buildOfflineNpcReply(body) {
   };
 }
 
-function normalizeNpcResponse(raw, fallback, eligibleFreeIds) {
+function normalizeNpcResponse(raw, fallback, eligibleFreeIds, mode = 'gemini') {
   if (!raw || typeof raw !== 'object' || typeof raw.reply !== 'string') return fallback;
   const moods = ['friendly', 'wary', 'amused', 'impressed', 'grim'];
   const reveal = typeof raw.revealClueId === 'string' && eligibleFreeIds.has(raw.revealClueId) ? raw.revealClueId : fallback.revealClueId;
@@ -503,7 +551,7 @@ function normalizeNpcResponse(raw, fallback, eligibleFreeIds) {
         : fallback.suggestedTopics,
     revealClueId: reveal,
     rapportDelta: clampInt(raw.rapportDelta, -1, 1, fallback.rapportDelta),
-    mode: 'gemini',
+    mode,
   };
 }
 
@@ -549,7 +597,7 @@ async function handleNpcRequest(req, res) {
 
   const fallback = buildOfflineNpcReply(sanitized);
 
-  if (process.env.GEMINI_API_KEY) {
+  if (process.env.GEMINI_API_KEY || process.env.OLLAMA_MODEL) {
     const systemPrompt = [
       `You are ${sanitized.npcName} (${sanitized.npcRole}) sitting in a Floor ${floor} Safe Room Taproom in a Dungeon Crawler Carl-inspired RPG.`,
       'STRICT SPOILER BOUNDARY: ONLY reference Floors 1-4 (Books 1-3). NEVER mention Floor 5+.',
@@ -564,9 +612,17 @@ async function handleNpcRequest(req, res) {
       unlockedClueIds: sanitized.unlockedClueIds,
       recentHistory: sanitized.history,
     });
-    const aiRaw = await callGeminiJson({ systemPrompt, userPrompt, maxOutputTokens: 380 });
-    if (aiRaw) {
-      return sendJson(res, 200, normalizeNpcResponse(aiRaw, fallback, eligibleFreeIds));
+    if (process.env.GEMINI_API_KEY) {
+      const aiRaw = await callGeminiJson({ systemPrompt, userPrompt, maxOutputTokens: 380 });
+      if (aiRaw) {
+        return sendJson(res, 200, normalizeNpcResponse(aiRaw, fallback, eligibleFreeIds, 'gemini'));
+      }
+    }
+    if (process.env.OLLAMA_MODEL) {
+      const localRaw = await callOllamaJson({ systemPrompt, userPrompt });
+      if (localRaw) {
+        return sendJson(res, 200, normalizeNpcResponse(localRaw, fallback, eligibleFreeIds, 'ollama'));
+      }
     }
   }
 
@@ -576,7 +632,11 @@ async function handleNpcRequest(req, res) {
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
   if (reqUrl.pathname === '/healthz') {
-    return sendJson(res, 200, { status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+    return sendJson(res, 200, {
+      status: 'ok',
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      ollamaModel: process.env.OLLAMA_MODEL || null,
+    });
   }
 
   if (reqUrl.pathname === '/api/dialogue/interview' && req.method === 'POST') {

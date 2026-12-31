@@ -54,7 +54,7 @@ export function OdetteTalkShowModal({
   const [goldTotal, setGoldTotal] = useState(0);
   const [affinityCounts, setAffinityCounts] = useState({ anarchist: 0, royal: 0, foot: 0 });
   const [unlockedFlags, setUnlockedFlags] = useState<string[]>([]);
-  const [lastMode, setLastMode] = useState<'gemini' | 'offline_scripted'>('offline_scripted');
+  const [lastMode, setLastMode] = useState<'gemini' | 'ollama' | 'offline_scripted'>('offline_scripted');
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState('');
   const [greenTurns, setGreenTurns] = useState(0);
@@ -238,6 +238,8 @@ export function OdetteTalkShowModal({
                 ? 'SYNDICATE CHANNEL 1'
                 : lastMode === 'gemini'
                 ? 'AI LIVE STUDIO'
+                : lastMode === 'ollama'
+                ? 'LOCAL OLLAMA AI'
                 : 'STUDIO SCRIPT MODE'}
             </span>
           </div>
